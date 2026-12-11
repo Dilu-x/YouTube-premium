@@ -82,7 +82,7 @@ task generateAppDataConfig {
     group = "build"
     description = "Generates AppDataConfig.kt from data.json (base64-encoded app config)"
     inputs.file appDataJson
-    outputs.file(appDataGenFile) { validate -> validate.accept(org.gradle.api.file.PathValidation.FILE) }
+    outputs.file(appDataGenFile)
     doLast {
         def json = appDataJson.text
         def base64 = java.util.Base64.getEncoder().encodeToString(json.getBytes("UTF-8"))
