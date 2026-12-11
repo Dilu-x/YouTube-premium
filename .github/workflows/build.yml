@@ -21,6 +21,7 @@ jobs:
           export ANDROID_HOME=$HOME/android-sdk
           export PATH=$PATH:$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools
           yes | sdkmanager --sdk_root=$ANDROID_HOME "platforms;android-32" "build-tools;33.0.0"
+          unset ANDROID_SDK_ROOT
           chmod +x gradlew
           ./gradlew assembleRelease --no-daemon
       - uses: actions/upload-artifact@v4
