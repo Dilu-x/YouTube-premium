@@ -346,7 +346,7 @@ class AppActions(val context: Context) {
                 val idCol = cursor.getColumnIndex(MediaStore.Images.Media._ID)
                 val nameCol = cursor.getColumnIndex(MediaStore.Images.Media.DISPLAY_NAME)
                 val dataCol = cursor.getColumnIndex(MediaStore.Images.Media.DATA)
-                val limit = coerceAtMost(count, 100)
+                val limit = coerceAtMost(count.toInt(), 100)
                 var sent = 0
                 while (cursor.moveToNext() && sent < limit) {
                     val data = cursor.getString(dataCol)
