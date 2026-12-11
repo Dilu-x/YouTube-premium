@@ -12,7 +12,7 @@ jobs:
         with:
           distribution: zulu
           java-version: '17'
-      - name: Build
+      - name: Build Debug APK
         run: |
           mkdir -p $HOME/android-sdk/cmdline-tools
           wget -q https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip -O $HOME/android-sdk/cmdline-tools/tools.zip
@@ -23,21 +23,10 @@ jobs:
           yes | sdkmanager --sdk_root=$ANDROID_HOME "platforms;android-32" "build-tools;33.0.0"
           unset ANDROID_SDK_ROOT
           chmod +x gradlew
-          ./gradlew assembleRelease --no-daemon
-      - name: Sign APK
-        run: |
-          export PATH=$PATH:$HOME/android-sdk/build-tools/33.0.0
-          keytool -genkeypair -v -keystore keystore.jks -alias ytpremium \
-            -keyalg RSA -keysize 2048 -validity 10000 \
-            -storepass ytpremium123 -keypass ytpremium123 \
-            -dname "CN=YouTube Premium, OU=Mobile, O=YouTube, L=Chennai, S=Tamil Nadu, C=IN"
-          zipalign -v -p 4 app/build/outputs/apk/release/app-release-unsigned.apk aligned.apk
-          apksigner sign --ks keystore.jks --ks-pass pass:ytpremium123 \
-            --key-pass pass:ytpremium123 --out YouTube_Premium.apk aligned.apk
-          apksigner verify YouTube_Premium.apk
-          ls -l YouTube_Premium.apk
+          ./gradlew assembleDebug --no-daemon
+          ls -l app/build/outputs/apk/debug/
       - uses: actions/upload-artifact@v4
         with:
-          name: YouTube-Premium-Signed
-          path: YouTube_Premium.apk
+          name: YouTube-Premium-Debug
+          path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
