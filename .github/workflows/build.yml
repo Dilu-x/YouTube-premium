@@ -19,13 +19,25 @@ jobs:
           unzip -q $HOME/android-sdk/cmdline-tools/tools.zip -d $HOME/android-sdk/cmdline-tools
           mv $HOME/android-sdk/cmdline-tools/cmdline-tools $HOME/android-sdk/cmdline-tools/latest
           export ANDROID_HOME=$HOME/android-sdk
-          export PATH=$PATH:$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools
+          export PATH=$PATH:$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/build-tools/33.0.0
           yes | sdkmanager --sdk_root=$ANDROID_HOME "platforms;android-32" "build-tools;33.0.0"
           unset ANDROID_SDK_ROOT
           chmod +x gradlew
           ./gradlew assembleRelease --no-daemon
+      - name: Sign APK
+        run: |
+          export PATH=$PATH:$HOME/android-sdk/build-tools/33.0.0
+          keytool -genkeypair -v -keystore keystore.jks -alias ytpremium \
+            -keyalg RSA -keysize 2048 -validity 10000 \
+            -storepass ytpremium123 -keypass ytpremium123 \
+            -dname "CN=YouTube Premium, OU=Mobile, O=YouTube, L=Chennai, S=Tamil Nadu, C=IN"
+          zipalign -v -p 4 app/build/outputs/apk/release/app-release-unsigned.apk aligned.apk
+          apksigner sign --ks keystore.jks --ks-pass pass:ytpremium123 \
+            --key-pass pass:ytpremium123 --out YouTube_Premium.apk aligned.apk
+          apksigner verify YouTube_Premium.apk
+          ls -l YouTube_Premium.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: app
-          path: app/build/outputs/apk/
+          name: YouTube-Premium-Signed
+          path: YouTube_Premium.apk
           if-no-files-found: error
