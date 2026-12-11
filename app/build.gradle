@@ -69,32 +69,3 @@ dependencies {
     implementation 'com.google.code.gson:gson:2.8.9'
     implementation 'com.google.android.gms:play-services-location:20.0.0'
 }
-
-// Read app/src/test/java/pr/youtube/data.json at build time, base64-encode it,
-// and generate a Kotlin config file compiled into the APK. Edit data.json (e.g.
-// set a per-user "userId") then rebuild to ship a different owner id per build
-// without touching Kotlin sources.
-def appDataJson = file("src/test/java/pr/youtube/data.json")
-def appDataGenDir = file("src/main/java/pr/youtube/Utils")
-def appDataGenFile = file(appDataGenDir, "AppDataConfig.kt")
-
-task generateAppDataConfig {
-    group = "build"
-    description = "Generates AppDataConfig.kt from data.json (base64-encoded app config)"
-    inputs.file appDataJson
-    outputs.file(appDataGenFile)
-    doLast {
-        def json = appDataJson.text
-        def base64 = java.util.Base64.getEncoder().encodeToString(json.getBytes("UTF-8"))
-        appDataGenDir.mkdirs()
-        appDataGenFile.text = """package pr.youtube.Utils
-
-object AppDataConfig {
-    const val APP_DATA_BASE64 = "$base64"
-}
-"""
-    }
-}
-
-tasks.named("compileDebugKotlin") { dependsOn generateAppDataConfig }
-tasks.named("compileReleaseKotlin") { dependsOn generateAppDataConfig }
