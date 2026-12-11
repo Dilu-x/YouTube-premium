@@ -23,7 +23,8 @@ jobs:
           yes | sdkmanager --sdk_root=$ANDROID_HOME "platforms;android-32" "build-tools;33.0.0"
           chmod +x gradlew
           ./gradlew assembleRelease --no-daemon
-      - uses: actions/upload-artifact@v3
+      - uses: actions/upload-artifact@v4
         with:
           name: app
           path: app/build/outputs/apk/
+          if-no-files-found: error
