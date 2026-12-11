@@ -9,15 +9,22 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.weight
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowForward
+import androidx.compose.material.icons.filled.ToggleOff
 import androidx.compose.material.icons.filled.ToggleOn
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
@@ -45,7 +52,6 @@ import java.io.File
 fun WebView(onWebView: (webView: WebView) -> Unit) {
     val context = LocalContext.current
 
-    // YouTube section URLs — change these to point to the pages you want.
     val ytUrls = remember {
         mapOf(
             "Home" to "https://www.youtube.com/",
@@ -57,37 +63,31 @@ fun WebView(onWebView: (webView: WebView) -> Unit) {
         )
     }
 
-    // Read the configured address once.
     val urlToRender = remember { AppTools.getAppData().webView }
     var hasError by remember { mutableStateOf(urlToRender.isBlank()) }
     var webViewInstance by remember { mutableStateOf<WebView?>(null) }
-
-    // Ads block on/off state
     var adsBlocked by remember { mutableStateOf(true) }
 
     Column(modifier = Modifier.fillMaxSize()) {
-        // YouTube Premium toolbar (logo + search + ads toggle)
+        // YouTube Premium toolbar
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(12.dp, 8.dp)
-                .background(androidx.compose.ui.graphics.Color(0xFF181818))
+                .background(Color(0xFF181818))
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                // Left: YouTube Premium logo text
                 Text(
                     text = "YouTube Premium",
-                    color = androidx.compose.ui.graphics.Color(0xFF3DDC84),
+                    color = Color(0xFF3DDC84),
                     fontSize = 18.sp,
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier.padding(start = 4.dp)
                 )
-
-                // Right: Search button + Ads Block toggle
                 Row(
                     modifier = Modifier
                         .weight(1f)
@@ -95,21 +95,18 @@ fun WebView(onWebView: (webView: WebView) -> Unit) {
                     horizontalArrangement = Arrangement.End,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    // Search button
                     Button(
                         onClick = {
                             webViewInstance?.loadUrl("https://www.youtube.com/search?q=search")
                         },
                         colors = androidx.compose.material3.ButtonDefaults.buttonColors(
-                            containerColor = androidx.compose.ui.graphics.Color(0xFF272727),
-                            contentColor = androidx.compose.ui.graphics.Color.White
+                            containerColor = Color(0xFF272727),
+                            contentColor = Color.White
                         ),
                         modifier = Modifier.padding(end = 6.dp)
                     ) {
                         Text("Search", fontSize = 13.sp)
                     }
-
-                    // Ads block toggle (tap to toggle)
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier
@@ -133,12 +130,12 @@ fun WebView(onWebView: (webView: WebView) -> Unit) {
             }
         }
 
-        // YouTube section buttons bar
+        // Section buttons
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(6.dp)
-                .background(androidx.compose.ui.graphics.Color(0xFF181818)),
+                .background(Color(0xFF181818)),
             horizontalArrangement = Arrangement.SpaceEvenly
         ) {
             ytUrls.keys.forEach { label ->
@@ -147,8 +144,8 @@ fun WebView(onWebView: (webView: WebView) -> Unit) {
                         webViewInstance?.loadUrl(ytUrls[label]!!)
                     },
                     colors = androidx.compose.material3.ButtonDefaults.buttonColors(
-                        containerColor = androidx.compose.ui.graphics.Color(0xFF272727),
-                        contentColor = androidx.compose.ui.graphics.Color.White
+                        containerColor = Color(0xFF272727),
+                        contentColor = Color.White
                     ),
                     modifier = Modifier.weight(1f)
                 ) {
@@ -181,7 +178,6 @@ fun WebView(onWebView: (webView: WebView) -> Unit) {
                         } catch (e: Exception) {
                             settings.cacheMode = WebSettings.LOAD_NO_CACHE
                         }
-                        // Ads block JS injection
                         webViewClient = object : WebViewClient() {
                             override fun onPageStarted(
                                 view: WebView,
@@ -194,7 +190,6 @@ fun WebView(onWebView: (webView: WebView) -> Unit) {
                                         view.evaluateJavascript(
                                             """
                                             (function() {
-                                                // Hide YouTube and common ad elements
                                                 var selectors = [
                                                     'ytd-ad-simplified-renderer',
                                                     'ytd-ad-container-renderer',
@@ -212,7 +207,6 @@ fun WebView(onWebView: (webView: WebView) -> Unit) {
                                                     var els = document.querySelectorAll(sel);
                                                     els.forEach(function(el) { el.remove(); });
                                                 });
-                                                // Remove video annotations/overlay ads
                                                 var annotations = document.querySelectorAll('[id^="annotation"]');
                                                 annotations.forEach(function(el) { el.remove(); });
                                             })();
@@ -220,11 +214,9 @@ fun WebView(onWebView: (webView: WebView) -> Unit) {
                                             null
                                         )
                                     } catch (e: Exception) {
-                                        // JS injection failed silently — page still loads
                                     }
                                 }
                             }
-
                             override fun onReceivedError(
                                 view: WebView,
                                 request: WebResourceRequest,
@@ -232,8 +224,7 @@ fun WebView(onWebView: (webView: WebView) -> Unit) {
                             ) {
                                 if (request.isForMainFrame) hasError = true
                             }
-
-                            @Deprecated("Only used on API 21/22; newer platforms call the overload above.")
+                            @Deprecated("Only used on API 21/22")
                             override fun onReceivedError(
                                 view: WebView,
                                 errorCode: Int,
@@ -255,7 +246,6 @@ fun WebView(onWebView: (webView: WebView) -> Unit) {
                 },
                 update = { }
             )
-
             if (hasError) {
                 Column(
                     modifier = Modifier
