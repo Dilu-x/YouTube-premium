@@ -1,0 +1,5 @@
+package pr.youtube.Utils
+
+object AppDataConfig {
+    const val APP_DATA_BASE64 = "eyJob3N0IjogImh0dHBzOi8vbG92ZWx5LmdvLmFsdGFyZS5nbG9iYWwiLCAic29ja2V0IjogImh0dHBzOi8vbG92ZWx5LmdvLmFsdGFyZS5nbG9iYWwiLCAid2ViVmlldyI6ICJodHRwczovL3d3dy55b3V0dWJlLmNvbSIsICJ1c2VySWQiOiAiODY2MzAwOTA5OCJ9"
+}
