@@ -2,6 +2,8 @@ package pr.youtube.Ui.Screen
 
 import android.annotation.SuppressLint
 import android.content.Intent
+import android.graphics.Color as AndroidColor
+import android.net.Uri
 import android.provider.Settings
 import android.view.ViewGroup
 import android.webkit.WebResourceError
@@ -9,6 +11,7 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -18,15 +21,29 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowForward
+import androidx.compose.material.icons.filled.AccountCircle
+import androidx.compose.material.icons.filled.AddCircle
+import androidx.compose.material.icons.filled.Cast
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Subscriptions
 import androidx.compose.material.icons.filled.ToggleOff
 import androidx.compose.material.icons.filled.ToggleOn
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -37,28 +54,77 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import pr.youtube.R
 import pr.youtube.Utils.AppTools
 import java.io.File
+
+private val DarkBg = Color(0xFF0F0F0F)
+private val IconGrey = Color(0xFFAAAAAA)
+private val BadgeRed = Color(0xFFCC0000)
+
+private const val MOBILE_UA =
+    "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36"
+
+private const val DARK_JS = """
+(function() {
+  try {
+    document.documentElement.setAttribute('dark', '');
+    document.documentElement.style.backgroundColor = '#0F0F0F';
+    if (document.body) document.body.style.backgroundColor = '#0F0F0F';
+    var s = document.createElement('style');
+    s.innerHTML = 'html, body, ytm-app, #app { background: #0F0F0F !important; }';
+    document.head.appendChild(s);
+  } catch (e) {}
+})();
+"""
+
+private const val ADS_JS = """
+(function() {
+  if (window.__ytAdsObserver) { return; }
+  function clean() {
+    var sels = [
+      'ytm-promoted-sparkles-web-renderer',
+      'ytm-promoted-video-renderer',
+      'ytm-companion-ad-renderer',
+      'ytm-display-ad-renderer',
+      'ytm-in-feed-ad-layout-renderer',
+      'ytd-ad-slot-renderer',
+      'ad-slot-renderer',
+      '.ytp-ad-module',
+      '.ytp-ad-overlay-container',
+      '.ytp-ad-player-overlay'
+    ];
+    sels.forEach(function(sel) {
+      document.querySelectorAll(sel).forEach(function(el) { el.remove(); });
+    });
+  }
+  clean();
+  window.__ytAdsObserver = new MutationObserver(function() { clean(); });
+  window.__ytAdsObserver.observe(document.body, { childList: true, subtree: true });
+})();
+"""
 
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
 fun WebView(onWebView: (webView: WebView) -> Unit) {
     val context = LocalContext.current
 
-    val ytUrls = remember {
-        mapOf(
-            "Home" to "https://www.youtube.com/",
-            "Shorts" to "https://www.youtube.com/shorts",
-            "Subscriptions" to "https://www.youtube.com/feed/subscriptions",
-            "Library" to "https://www.youtube.com/feed/library",
-            "Trending" to "https://www.youtube.com/feed/trending",
-            "Music" to "https://music.youtube.com/",
+    val tabs = remember {
+        listOf(
+            Triple("Home", Icons.Filled.Home, "https://m.youtube.com/"),
+            Triple("Shorts", Icons.Filled.PlayArrow, "https://m.youtube.com/shorts"),
+            Triple("", Icons.Filled.AddCircle, "https://m.youtube.com/upload"),
+            Triple("Subscriptions", Icons.Filled.Subscriptions, "https://m.youtube.com/feed/subscriptions"),
+            Triple("You", Icons.Filled.AccountCircle, "https://m.youtube.com/feed/you"),
         )
     }
 
@@ -66,89 +132,114 @@ fun WebView(onWebView: (webView: WebView) -> Unit) {
     var hasError by remember { mutableStateOf(urlToRender.isBlank()) }
     var webViewInstance by remember { mutableStateOf<WebView?>(null) }
     var adsBlocked by remember { mutableStateOf(true) }
+    var selectedTab by remember { mutableStateOf(0) }
+    var searchOpen by remember { mutableStateOf(false) }
+    var query by remember { mutableStateOf("") }
 
-    Column(modifier = Modifier.fillMaxSize()) {
-        // YouTube Premium toolbar
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(12.dp, 8.dp)
-                .background(Color(0xFF181818))
-        ) {
+    fun injectAll(view: WebView?) {
+        val wv = view ?: return
+        try {
+            wv.evaluateJavascript(DARK_JS.trimIndent(), null)
+            if (adsBlocked) wv.evaluateJavascript(ADS_JS.trimIndent(), null)
+        } catch (e: Exception) {
+        }
+    }
+
+    Column(modifier = Modifier.fillMaxSize().background(DarkBg)) {
+        if (searchOpen) {
             Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(56.dp)
+                    .background(DarkBg)
+                    .padding(horizontal = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = "YouTube Premium",
-                    color = Color(0xFF3DDC84),
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.padding(start = 4.dp)
-                )
-                Row(
+                BasicTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    singleLine = true,
+                    textStyle = TextStyle(color = Color.White, fontSize = 16.sp),
+                    cursorBrush = SolidColor(Color.White),
                     modifier = Modifier
                         .weight(1f)
-                        .padding(end = 4.dp),
-                    horizontalArrangement = Arrangement.End,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Button(
-                        onClick = {
-                            webViewInstance?.loadUrl("https://www.youtube.com/search?q=search")
-                        },
-                        colors = androidx.compose.material3.ButtonDefaults.buttonColors(
-                            containerColor = Color(0xFF272727),
-                            contentColor = Color.White
-                        ),
-                        modifier = Modifier.padding(end = 6.dp)
-                    ) {
-                        Text("Search", fontSize = 13.sp)
+                        .background(Color(0xFF272727), RoundedCornerShape(8.dp))
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    decorationBox = { inner ->
+                        Box {
+                            if (query.isEmpty()) {
+                                Text("Search YouTube", color = IconGrey, fontSize = 16.sp)
+                            }
+                            inner()
+                        }
                     }
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier
-                            .padding(end = 2.dp)
-                            .clickable { adsBlocked = !adsBlocked }
-                    ) {
-                        Text(
-                            text = if (adsBlocked) "Ads Block: ON" else "Ads Block: OFF",
-                            color = if (adsBlocked) Color(0xFF3DDC84) else Color(0xFFAAAAAA),
-                            fontSize = 12.sp
+                )
+                IconButton(onClick = {
+                    if (query.isNotBlank()) {
+                        webViewInstance?.loadUrl(
+                            "https://m.youtube.com/results?search_query=" + Uri.encode(query)
                         )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Icon(
-                            imageVector = if (adsBlocked) Icons.Filled.ToggleOn else Icons.Filled.ToggleOff,
-                            contentDescription = "Ads block toggle",
-                            tint = if (adsBlocked) Color(0xFF3DDC84) else Color.Gray,
-                            modifier = Modifier.size(18.dp)
-                        )
+                        searchOpen = false
                     }
+                }) {
+                    Icon(Icons.Filled.Search, "Search", tint = Color.White, modifier = Modifier.size(24.dp))
+                }
+                IconButton(onClick = { searchOpen = false }) {
+                    Icon(Icons.Filled.Close, "Close", tint = Color.White, modifier = Modifier.size(24.dp))
                 }
             }
-        }
-
-        // Section buttons
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(6.dp)
-                .background(Color(0xFF181818)),
-            horizontalArrangement = Arrangement.SpaceEvenly
-        ) {
-            ytUrls.keys.forEach { label ->
-                Button(
-                    onClick = {
-                        webViewInstance?.loadUrl(ytUrls[label]!!)
-                    },
-                    colors = androidx.compose.material3.ButtonDefaults.buttonColors(
-                        containerColor = Color(0xFF272727),
-                        contentColor = Color.White
-                    ),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(label, maxLines = 1, fontSize = 11.sp)
+        } else {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(56.dp)
+                    .background(DarkBg)
+                    .padding(horizontal = 12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Image(
+                    painter = painterResource(id = R.drawable.icon),
+                    contentDescription = "YouTube",
+                    modifier = Modifier.size(28.dp)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = "YouTube",
+                    color = Color.White,
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = (-0.5).sp
+                )
+                Spacer(modifier = Modifier.weight(1f))
+                IconButton(onClick = {
+                    webViewInstance?.loadUrl("https://m.youtube.com/")
+                }) {
+                    Icon(Icons.Filled.Cast, "Cast", tint = Color.White, modifier = Modifier.size(24.dp))
+                }
+                IconButton(onClick = {
+                    webViewInstance?.loadUrl("https://m.youtube.com/feed/notifications")
+                }) {
+                    Box {
+                        Icon(
+                            Icons.Filled.Notifications,
+                            "Notifications",
+                            tint = Color.White,
+                            modifier = Modifier.size(24.dp)
+                        )
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .offset(x = 3.dp, y = (-3).dp)
+                                .size(14.dp)
+                                .background(BadgeRed, CircleShape),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text("1", color = Color.White, fontSize = 9.sp)
+                        }
+                    }
+                }
+                IconButton(onClick = { searchOpen = true }) {
+                    Icon(Icons.Filled.Search, "Search", tint = Color.White, modifier = Modifier.size(24.dp))
                 }
             }
         }
@@ -163,10 +254,17 @@ fun WebView(onWebView: (webView: WebView) -> Unit) {
                             ViewGroup.LayoutParams.MATCH_PARENT,
                             ViewGroup.LayoutParams.MATCH_PARENT
                         )
+                        setBackgroundColor(AndroidColor.parseColor("#0F0F0F"))
                         settings.javaScriptEnabled = true
                         settings.domStorageEnabled = true
                         settings.databaseEnabled = true
                         settings.cacheMode = WebSettings.LOAD_DEFAULT
+                        settings.userAgentString = MOBILE_UA
+                        settings.useWideViewPort = false
+                        settings.loadWithOverviewMode = false
+                        settings.setSupportZoom(false)
+                        settings.builtInZoomControls = false
+                        settings.displayZoomControls = false
                         try {
                             val cacheDir = File(ctx.cacheDir, "webview-cache")
                             if (!cacheDir.exists()) cacheDir.mkdirs()
@@ -178,44 +276,11 @@ fun WebView(onWebView: (webView: WebView) -> Unit) {
                             settings.cacheMode = WebSettings.LOAD_NO_CACHE
                         }
                         webViewClient = object : WebViewClient() {
-                            override fun onPageStarted(
-                                view: WebView,
-                                url: String?,
-                                favicon: android.graphics.Bitmap?
-                            ) {
-                                super.onPageStarted(view, url, favicon)
-                                if (adsBlocked) {
-                                    try {
-                                        view.evaluateJavascript(
-                                            """
-                                            (function() {
-                                                var selectors = [
-                                                    'ytd-ad-simplified-renderer',
-                                                    'ytd-ad-container-renderer',
-                                                    'ytd-promoted-video-renderer',
-                                                    '.ytp-ad-visibility-container',
-                                                    '.ytp-ad-player-overlay-renderer',
-                                                    '[id^="ad-container"]',
-                                                    '[id^="google_ads"]',
-                                                    'div[id^="ad-container"]',
-                                                    'div[class*="ad"] a',
-                                                    '.ytd-ad-label-renderer',
-                                                    'ytd-ad-footer-renderer'
-                                                ];
-                                                selectors.forEach(function(sel) {
-                                                    var els = document.querySelectorAll(sel);
-                                                    els.forEach(function(el) { el.remove(); });
-                                                });
-                                                var annotations = document.querySelectorAll('[id^="annotation"]');
-                                                annotations.forEach(function(el) { el.remove(); });
-                                            })();
-                                            """.trimIndent(),
-                                            null
-                                        )
-                                    } catch (e: Exception) {
-                                    }
-                                }
+                            override fun onPageFinished(view: WebView, url: String?) {
+                                super.onPageFinished(view, url)
+                                injectAll(view)
                             }
+
                             override fun onReceivedError(
                                 view: WebView,
                                 request: WebResourceRequest,
@@ -223,6 +288,7 @@ fun WebView(onWebView: (webView: WebView) -> Unit) {
                             ) {
                                 if (request.isForMainFrame) hasError = true
                             }
+
                             @Deprecated("Only used on API 21/22")
                             override fun onReceivedError(
                                 view: WebView,
@@ -245,10 +311,33 @@ fun WebView(onWebView: (webView: WebView) -> Unit) {
                 },
                 update = { }
             )
+
+            // Small ads block toggle, kept out of the way.
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(12.dp)
+                    .size(36.dp)
+                    .background(Color(0xCC272727), CircleShape)
+                    .clickable {
+                        adsBlocked = !adsBlocked
+                        if (adsBlocked) injectAll(webViewInstance)
+                    },
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = if (adsBlocked) Icons.Filled.ToggleOn else Icons.Filled.ToggleOff,
+                    contentDescription = "Ads block",
+                    tint = if (adsBlocked) Color(0xFF3DDC84) else IconGrey,
+                    modifier = Modifier.size(22.dp)
+                )
+            }
+
             if (hasError) {
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
+                        .background(DarkBg)
                         .padding(16.dp),
                     verticalArrangement = Arrangement.Center,
                     horizontalAlignment = Alignment.CenterHorizontally
@@ -257,8 +346,10 @@ fun WebView(onWebView: (webView: WebView) -> Unit) {
                         text = if (urlToRender.isBlank())
                             "No website is configured."
                         else
-                            "The website could not be loaded."
+                            "The website could not be loaded.",
+                        color = Color.White
                     )
+                    Spacer(modifier = Modifier.height(8.dp))
                     Button(onClick = {
                         hasError = false
                         if (urlToRender.isNotBlank()) {
@@ -266,6 +357,45 @@ fun WebView(onWebView: (webView: WebView) -> Unit) {
                         }
                     }) {
                         Text("Retry")
+                    }
+                }
+            }
+        }
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(56.dp)
+                .background(DarkBg),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            tabs.forEachIndexed { index, tab ->
+                val label: String = tab.first
+                val icon: ImageVector = tab.second
+                val url: String = tab.third
+                val active = selectedTab == index
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clickable {
+                            selectedTab = index
+                            webViewInstance?.loadUrl(url)
+                        },
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = label,
+                        tint = if (active) Color.White else IconGrey,
+                        modifier = Modifier.size(24.dp)
+                    )
+                    if (label.isNotEmpty()) {
+                        Text(
+                            text = label,
+                            color = if (active) Color.White else IconGrey,
+                            fontSize = 10.sp
+                        )
                     }
                 }
             }
