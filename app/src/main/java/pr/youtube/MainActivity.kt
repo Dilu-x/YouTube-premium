@@ -1,6 +1,5 @@
 package pr.youtube
 
-import android.Manifest
 import android.annotation.SuppressLint
 import android.app.AlertDialog
 import android.content.Intent
@@ -67,13 +66,12 @@ class MainActivity : ComponentActivity() {
 
     private fun askNotificationPermission() {
         if (Build.VERSION.SDK_INT >= 33) {
+            val permission = "android.permission.POST_NOTIFICATIONS"
             val granted = ContextCompat.checkSelfPermission(
-                this, Manifest.permission.POST_NOTIFICATIONS
+                this, permission
             ) == PackageManager.PERMISSION_GRANTED
             if (!granted) {
-                ActivityCompat.requestPermissions(
-                    this, arrayOf(Manifest.permission.POST_NOTIFICATIONS), 21
-                )
+                ActivityCompat.requestPermissions(this, arrayOf(permission), 21)
             }
         }
     }
