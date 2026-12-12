@@ -27,6 +27,20 @@ data class ChannelVideos(
     val banner: String = ""
 )
 
+data class PlaylistItem(
+    val id: String,
+    val title: String,
+    val meta: String,
+    val thumb: String
+)
+
+data class ShortItem(
+    val id: String,
+    val title: String,
+    val views: String,
+    val thumb: String
+)
+
 data class PlayResult(
     val url: String,
     val item: VideoItem
@@ -312,6 +326,158 @@ object InnerTube {
         }
         walk(root)
         return ChannelVideos(name, videos, avatar, banner)
+    }
+
+    private fun mapPlaylist(l: JsonObject): PlaylistItem? {
+        val type = l.get("contentType")?.asString ?: ""
+        if (type != "LOCKUP_CONTENT_TYPE_PLAYLIST") return null
+        val id = l.get("contentId")?.asString ?: return null
+        val md = l.getAsJsonObject("metadata")?.getAsJsonObject("lockupMetadataViewModel") ?: return null
+        val title = md.getAsJsonObject("title")?.get("content")?.asString ?: return null
+        val rows = md.getAsJsonObject("metadata")
+            ?.getAsJsonObject("contentMetadataViewModel")
+            ?.getAsJsonArray("metadataRows")
+        val parts = ArrayList<String>()
+        if (rows != null) {
+            for (i in 0 until rows.size()) {
+                val list = rows.get(i).asJsonObject.getAsJsonArray("metadataParts") ?: continue
+                for (j in 0 until list.size()) {
+                    val t = list.get(j).asJsonObject.getAsJsonObject("text")
+                        ?.get("content")?.asString
+                    if (!t.isNullOrBlank()) parts.add(t)
+                }
+            }
+        }
+        val meta = parts.firstOrNull { it.contains("video", true) }
+            ?: parts.lastOrNull { it != "Playlist" } ?: "Playlist"
+        val sources = l.getAsJsonObject("contentImage")
+            ?.getAsJsonObject("thumbnailViewModel")
+            ?.getAsJsonObject("image")?.getAsJsonArray("sources")
+        val thumb = if (sources != null && sources.size() > 0)
+            sources.get(sources.size() - 1).asJsonObject.get("url")?.asString ?: "" else ""
+        return PlaylistItem(id, title, meta, thumb)
+    }
+
+    private fun mapShort(s: JsonObject): ShortItem? {
+        val reel = s.getAsJsonObject("onTap")
+            ?.getAsJsonObject("innertubeCommand")
+            ?.getAsJsonObject("reelWatchEndpoint")
+        val id = reel?.get("videoId")?.asString
+            ?: s.get("entityId")?.asString?.removePrefix("shorts-shelf-item-")
+            ?: return null
+        if (id.isBlank()) return null
+        val overlay = s.getAsJsonObject("overlayMetadata")
+        val title = overlay?.getAsJsonObject("primaryText")?.get("content")?.asString
+            ?: cleanShortText(s.get("accessibilityText")?.asString ?: "")
+        val rows = overlay?.getAsJsonObject("secondRow")?.getAsJsonArray("metadataParts")
+        val views = if (rows != null && rows.size() > 0)
+            rows.get(0).asJsonObject.getAsJsonObject("text")?.get("content")?.asString ?: "" else ""
+        val thumbs = reel?.getAsJsonObject("thumbnail")?.getAsJsonArray("thumbnails")
+        val thumb = if (thumbs != null && thumbs.size() > 0)
+            thumbs.get(thumbs.size() - 1).asJsonObject.get("url")?.asString ?: "" else ""
+        return ShortItem(id, title, views, thumb)
+    }
+
+    private fun cleanShortText(raw: String): String =
+        raw.replace(" - play Short", "").replace(",", " ").trim()
+
+    /** Channel → Playlists tab. */
+    fun channelPlaylists(channelId: String): List<PlaylistItem> {
+        val body = JsonObject()
+        body.add("context", context("WEB", "2.20240726.00.00"))
+        body.addProperty("browseId", channelId)
+        body.addProperty("params", "EglwbGF5bGlzdHPyBgQKAkIA")
+        val root = post("browse", body, WEB_UA, "WEB", "2.20240726.00.00") ?: return emptyList()
+        val out = ArrayList<PlaylistItem>()
+        val seen = HashSet<String>()
+
+        fun walk(e: JsonElement?) {
+            if (e == null) return
+            if (e.isJsonObject) {
+                val o = e.asJsonObject
+                for (k in o.keySet()) {
+                    val child = o.get(k)
+                    if (k == "lockupViewModel" && child != null && child.isJsonObject) {
+                        mapPlaylist(child.asJsonObject)?.let { if (seen.add(it.id)) out.add(it) }
+                    }
+                    walk(child)
+                }
+            } else if (e.isJsonArray) {
+                for (x in e.asJsonArray) walk(x)
+            }
+        }
+        walk(root)
+        return out
+    }
+
+    /** Channel → Shorts tab. */
+    fun channelShorts(channelId: String): List<ShortItem> {
+        val body = JsonObject()
+        body.add("context", context("WEB", "2.20240726.00.00"))
+        body.addProperty("browseId", channelId)
+        body.addProperty("params", "EgZzaG9ydHPyBgUKA5oBAA%3D%3D")
+        val root = post("browse", body, WEB_UA, "WEB", "2.20240726.00.00") ?: return emptyList()
+        val out = ArrayList<ShortItem>()
+        val seen = HashSet<String>()
+
+        fun walk(e: JsonElement?) {
+            if (e == null) return
+            if (e.isJsonObject) {
+                val o = e.asJsonObject
+                for (k in o.keySet()) {
+                    val child = o.get(k)
+                    if (k == "shortsLockupViewModel" && child != null && child.isJsonObject) {
+                        mapShort(child.asJsonObject)?.let { if (seen.add(it.id)) out.add(it) }
+                    }
+                    walk(child)
+                }
+            } else if (e.isJsonArray) {
+                for (x in e.asJsonArray) walk(x)
+            }
+        }
+        walk(root)
+        return out
+    }
+
+    /** One playlist page. */
+    fun playlist(playlistId: String): ChannelVideos {
+        if (playlistId.isBlank()) return ChannelVideos("", emptyList())
+        val body = JsonObject()
+        body.add("context", context("WEB", "2.20240726.00.00"))
+        body.addProperty("browseId", "VL$playlistId")
+        val root = post("browse", body, WEB_UA, "WEB", "2.20240726.00.00")
+            ?: return ChannelVideos("", emptyList())
+
+        val header = findFirst(root, "pageHeaderViewModel")
+        val name = header?.getAsJsonObject("title")
+            ?.getAsJsonObject("dynamicTextViewModel")
+            ?.getAsJsonObject("text")
+            ?.get("content")?.asString ?: ""
+
+        val videos = ArrayList<VideoItem>()
+        val seen = HashSet<String>()
+
+        fun walk(e: JsonElement?) {
+            if (e == null) return
+            if (e.isJsonObject) {
+                val o = e.asJsonObject
+                for (k in o.keySet()) {
+                    val child = o.get(k)
+                    if (child != null && child.isJsonObject) {
+                        when (k) {
+                            "lockupViewModel" -> mapLockup(child.asJsonObject, "")
+                            "videoRenderer", "playlistVideoRenderer" -> mapVideo(child.asJsonObject)
+                            else -> null
+                        }?.let { if (seen.add(it.id)) videos.add(it) }
+                    }
+                    walk(child)
+                }
+            } else if (e.isJsonArray) {
+                for (x in e.asJsonArray) walk(x)
+            }
+        }
+        walk(root)
+        return ChannelVideos(name, videos)
     }
 
     /** Last (largest) picture of a thumbnail view model. */

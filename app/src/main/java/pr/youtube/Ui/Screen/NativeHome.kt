@@ -48,6 +48,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import pr.youtube.Net.Downloads
 import pr.youtube.Net.InnerTube
+import pr.youtube.Net.PlaylistItem
+import pr.youtube.Net.ShortItem
 import pr.youtube.Net.VideoItem
 
 private val BG = Color(0xFF0F0F0F)
@@ -136,17 +138,23 @@ fun SearchScreen(onOpen: (String) -> Unit) {
     }
 }
 
+// ---------------- Channel ----------------
+
 @Composable
 fun ChannelScreen(
     channelId: String,
     fallbackName: String,
     onBack: () -> Unit,
-    onOpen: (String) -> Unit
+    onOpen: (String) -> Unit,
+    onPlaylist: (String, String) -> Unit
 ) {
+    var tab by remember { mutableStateOf(0) }
     var name by remember { mutableStateOf(fallbackName) }
     var avatar by remember { mutableStateOf("") }
     var banner by remember { mutableStateOf("") }
     var videos by remember { mutableStateOf<List<VideoItem>>(emptyList()) }
+    var shorts by remember { mutableStateOf<List<ShortItem>>(emptyList()) }
+    var playlists by remember { mutableStateOf<List<PlaylistItem>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
 
     LaunchedEffect(channelId) {
@@ -163,6 +171,27 @@ fun ChannelScreen(
             avatar = result.avatar
             banner = result.banner
             if (result.name.isNotBlank()) name = result.name
+        }
+    }
+
+    LaunchedEffect(channelId, tab) {
+        if (tab == 1 && shorts.isEmpty()) {
+            shorts = withContext(Dispatchers.IO) {
+                try {
+                    InnerTube.channelShorts(channelId)
+                } catch (e: Exception) {
+                    emptyList<ShortItem>()
+                }
+            }
+        }
+        if (tab == 2 && playlists.isEmpty()) {
+            playlists = withContext(Dispatchers.IO) {
+                try {
+                    InnerTube.channelPlaylists(channelId)
+                } catch (e: Exception) {
+                    emptyList<PlaylistItem>()
+                }
+            }
         }
     }
 
@@ -195,9 +224,7 @@ fun ChannelScreen(
                         model = banner,
                         contentDescription = "Channel banner",
                         contentScale = ContentScale.Crop,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .aspectRatio(6.2f)
+                        modifier = Modifier.fillMaxWidth().aspectRatio(6.2f)
                     )
                 }
                 Row(
@@ -232,31 +259,191 @@ fun ChannelScreen(
                             fontSize = 18.sp,
                             fontWeight = FontWeight.Bold
                         )
-                        Text(text = "Videos", color = GREY, fontSize = 12.sp)
+                        Text(text = "Channel", color = GREY, fontSize = 12.sp)
                     }
                 }
-                if (loading) {
-                    Box(
-                        modifier = Modifier.fillMaxWidth().height(160.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        CircularProgressIndicator(color = Color(0xFFFF0000))
-                    }
-                } else if (videos.isEmpty()) {
-                    Text(
-                        text = "No videos on this channel.",
-                        color = GREY,
-                        fontSize = 15.sp,
-                        modifier = Modifier.padding(20.dp)
-                    )
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    TabChip("Videos", tab == 0) { tab = 0 }
+                    TabChip("Shorts", tab == 1) { tab = 1 }
+                    TabChip("Playlists", tab == 2) { tab = 2 }
+                }
+                if (tab == 0 && loading) {
+                    LoadingBox()
                 }
             }
-            items(videos) { video ->
-                VideoRow(video) { onOpen(video.id) }
+
+            when (tab) {
+                0 -> items(videos) { video -> VideoRow(video) { onOpen(video.id) } }
+                1 -> items(shorts) { short -> ShortRow(short) { onOpen(short.id) } }
+                else -> items(playlists) { list ->
+                    PlaylistRow(list) { onPlaylist(list.id, list.title) }
+                }
             }
         }
     }
 }
+
+@Composable
+private fun TabChip(label: String, selected: Boolean, onClick: () -> Unit) {
+    Text(
+        text = label,
+        color = if (selected) Color.White else GREY,
+        fontSize = 14.sp,
+        fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+        modifier = Modifier
+            .clickable { onClick() }
+            .padding(horizontal = 12.dp, vertical = 8.dp)
+    )
+}
+
+@Composable
+private fun LoadingBox() {
+    Box(modifier = Modifier.fillMaxWidth().height(140.dp), contentAlignment = Alignment.Center) {
+        CircularProgressIndicator(color = Color(0xFFFF0000))
+    }
+}
+
+@Composable
+private fun ShortRow(short: ShortItem, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth().clickable { onClick() }.padding(8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            modifier = Modifier
+                .width(110.dp)
+                .aspectRatio(9f / 14f)
+                .background(CARD, RoundedCornerShape(10.dp))
+        ) {
+            AsyncImage(
+                model = short.thumb,
+                contentDescription = short.title,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+        }
+        Spacer(modifier = Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = short.title,
+                color = Color.White,
+                fontSize = 14.sp,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(text = short.views, color = GREY, fontSize = 12.sp)
+        }
+    }
+}
+
+@Composable
+private fun PlaylistRow(list: PlaylistItem, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth().clickable { onClick() }.padding(8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            modifier = Modifier
+                .width(150.dp)
+                .aspectRatio(16f / 9f)
+                .background(CARD, RoundedCornerShape(8.dp))
+        ) {
+            AsyncImage(
+                model = list.thumb,
+                contentDescription = list.title,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+        }
+        Spacer(modifier = Modifier.width(10.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = list.title,
+                color = Color.White,
+                fontSize = 14.sp,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(text = list.meta, color = GREY, fontSize = 12.sp)
+        }
+    }
+}
+
+// ---------------- Playlist page ----------------
+
+@Composable
+fun PlaylistScreen(
+    playlistId: String,
+    fallbackTitle: String,
+    onBack: () -> Unit,
+    onOpen: (String) -> Unit
+) {
+    var title by remember { mutableStateOf(fallbackTitle) }
+    var videos by remember { mutableStateOf<List<VideoItem>>(emptyList()) }
+    var loading by remember { mutableStateOf(true) }
+
+    LaunchedEffect(playlistId) {
+        val result = withContext(Dispatchers.IO) {
+            try {
+                InnerTube.playlist(playlistId)
+            } catch (e: Exception) {
+                null
+            }
+        }
+        loading = false
+        if (result != null) {
+            videos = result.videos
+            if (result.name.isNotBlank()) title = result.name
+        }
+    }
+
+    Column(modifier = Modifier.fillMaxSize().background(BG)) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(start = 6.dp, top = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "Back",
+                color = Color.White,
+                fontSize = 15.sp,
+                modifier = Modifier.clickable { onBack() }.padding(8.dp)
+            )
+            Text(
+                text = "Playlist",
+                color = GREY,
+                fontSize = 13.sp,
+                modifier = Modifier.padding(start = 4.dp)
+            )
+        }
+        Text(
+            text = title.ifBlank { "Playlist" },
+            color = Color.White,
+            fontSize = 18.sp,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp)
+        )
+        Text(
+            text = "${videos.size} videos",
+            color = GREY,
+            fontSize = 12.sp,
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 2.dp)
+        )
+        if (loading) {
+            CenterBox { CircularProgressIndicator(color = Color(0xFFFF0000)) }
+        } else if (videos.isEmpty()) {
+            CenterBox { Text("This playlist is empty or not available.", color = GREY, fontSize = 15.sp) }
+        } else {
+            VideoList(videos, onOpen)
+        }
+    }
+}
+
+// ---------------- Downloads ----------------
 
 @Composable
 fun DownloadsScreen(onOpen: (String) -> Unit) {
@@ -322,6 +509,8 @@ fun DownloadsScreen(onOpen: (String) -> Unit) {
         }
     }
 }
+
+// ---------------- Shared parts ----------------
 
 @Composable
 private fun BrandBar() {

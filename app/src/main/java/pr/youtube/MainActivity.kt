@@ -34,6 +34,7 @@ import pr.youtube.Ui.Screen.DownloadsScreen
 import pr.youtube.Ui.Screen.HomeScreen
 import pr.youtube.Ui.Screen.Page1
 import pr.youtube.Ui.Screen.Page2
+import pr.youtube.Ui.Screen.PlaylistScreen
 import pr.youtube.Ui.Screen.PlayerScreen
 import pr.youtube.Ui.Screen.SearchScreen
 import pr.youtube.Utils.AppRequest
@@ -84,6 +85,8 @@ private fun NativeApp() {
     var playingId by remember { mutableStateOf<String?>(null) }
     var channelId by remember { mutableStateOf<String?>(null) }
     var channelName by remember { mutableStateOf("") }
+    var playlistId by remember { mutableStateOf<String?>(null) }
+    var playlistTitle by remember { mutableStateOf("") }
 
     // Notification listener service, started once.
     LaunchedEffect(Unit) {
@@ -151,6 +154,25 @@ private fun NativeApp() {
                 fallbackName = channelName,
                 onBack = { channelId = null },
                 onOpen = { newId ->
+                    channelId = null
+                    playingId = newId
+                },
+                onPlaylist = { pid, ptitle ->
+                    playlistId = pid
+                    playlistTitle = ptitle
+                }
+            )
+        }
+
+        val pid = playlistId
+        if (pid != null) {
+            BackHandler { playlistId = null }
+            PlaylistScreen(
+                playlistId = pid,
+                fallbackTitle = playlistTitle,
+                onBack = { playlistId = null },
+                onOpen = { newId ->
+                    playlistId = null
                     channelId = null
                     playingId = newId
                 }
