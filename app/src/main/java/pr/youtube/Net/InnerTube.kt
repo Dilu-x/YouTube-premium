@@ -1,0 +1,215 @@
+package pr.youtube.Net
+
+import com.google.gson.JsonArray
+import com.google.gson.JsonElement
+import com.google.gson.JsonObject
+import com.google.gson.JsonParser
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import java.util.concurrent.TimeUnit
+
+data class VideoItem(
+    val id: String,
+    val title: String,
+    val channel: String,
+    val views: String,
+    val duration: String,
+    val thumb: String
+)
+
+data class PlayResult(
+    val url: String,
+    val item: VideoItem
+)
+
+/**
+ * Small YouTube client. It talks to YouTube's own JSON endpoint
+ * (youtubei) and reads the video link from the player answer.
+ * No web page is loaded, so there is no WebView.
+ */
+object InnerTube {
+
+    private const val KEY = "AIzaSyA8eiZmM1FaDVjRy-df2KTyQ_vz_yYM39w"
+    private const val WEB_UA =
+        "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36"
+
+    val STREAM_UA = "com.google.android.youtube/19.09.37 (Linux; U; Android 13) gzip"
+
+    private val json = "application/json; charset=utf-8".toMediaType()
+
+    private val client = OkHttpClient.Builder()
+        .connectTimeout(20, TimeUnit.SECONDS)
+        .readTimeout(30, TimeUnit.SECONDS)
+        .build()
+
+    private fun context(name: String, version: String): JsonObject {
+        val c = JsonObject()
+        c.addProperty("clientName", name)
+        c.addProperty("clientVersion", version)
+        c.addProperty("hl", "en")
+        c.addProperty("gl", "US")
+        if (name == "ANDROID") {
+            c.addProperty("osName", "Android")
+            c.addProperty("androidSdkVersion", 30)
+        }
+        val ctx = JsonObject()
+        ctx.add("client", c)
+        return ctx
+    }
+
+    private fun post(path: String, body: JsonObject, ua: String): JsonObject? {
+        val req = Request.Builder()
+            .url("https://www.youtube.com/youtubei/v1/$path?key=$KEY&prettyPrint=false")
+            .header("User-Agent", ua)
+            .header("Content-Type", "application/json")
+            .post(body.toString().toRequestBody(json))
+            .build()
+        client.newCall(req).execute().use { resp ->
+            if (!resp.isSuccessful) return null
+            val text = resp.body?.string() ?: return null
+            return JsonParser.parseString(text) as? JsonObject
+        }
+    }
+
+    // ---------- helpers ----------
+
+    private fun text(o: JsonObject?, key: String): String {
+        val e = o?.get(key) ?: return ""
+        if (e.isJsonPrimitive) return e.asString
+        if (e.isJsonObject) {
+            val obj = e.asJsonObject
+            if (obj.has("simpleText")) return obj.get("simpleText").asString
+            val runs = obj.getAsJsonArray("runs") ?: return ""
+            if (runs.size() == 0) return ""
+            return runs.get(0).asJsonObject.get("text")?.asString ?: ""
+        }
+        return ""
+    }
+
+    private fun thumbUrl(o: JsonObject?): String {
+        val t = o?.getAsJsonObject("thumbnail") ?: return ""
+        val arr = t.getAsJsonArray("thumbnails") ?: return ""
+        if (arr.size() == 0) return ""
+        return arr.get(arr.size() - 1).asJsonObject.get("url")?.asString ?: ""
+    }
+
+    private fun mapVideo(v: JsonObject): VideoItem? {
+        val id = v.get("videoId")?.asString ?: return null
+        val title = text(v, "title").ifBlank { text(v, "headline") }
+        if (title.isBlank()) return null
+        val channel = text(v, "ownerText").ifBlank { text(v, "longBylineText") }
+        val views = text(v, "viewCountText").ifBlank { text(v, "shortViewCountText") }
+        val dur = text(v, "lengthText")
+        return VideoItem(id, title, channel, views, dur, thumbUrl(v))
+    }
+
+    private fun collectVideos(root: JsonElement?): List<VideoItem> {
+        val out = ArrayList<VideoItem>()
+        val seen = HashSet<String>()
+
+        fun walk(e: JsonElement?) {
+            if (e == null) return
+            if (e.isJsonObject) {
+                val o = e.asJsonObject
+                for (key in o.keySet()) {
+                    val child = o.get(key)
+                    if ((key == "videoRenderer" || key == "gridVideoRenderer") && child.isJsonObject) {
+                        mapVideo(child.asJsonObject)?.let {
+                            if (seen.add(it.id)) out.add(it)
+                        }
+                    }
+                    walk(child)
+                }
+            } else if (e.isJsonArray) {
+                for (x in e.asJsonArray) walk(x)
+            }
+        }
+        walk(root)
+        return out
+    }
+
+    // ---------- public calls ----------
+
+    /** Trending videos. */
+    fun trending(): List<VideoItem> {
+        val body = JsonObject()
+        body.add("context", context("WEB", "2.20240726.00.00"))
+        body.addProperty("browseId", "FEtrending")
+        return collectVideos(post("browse", body, WEB_UA))
+    }
+
+    /** Search results. */
+    fun search(query: String): List<VideoItem> {
+        val body = JsonObject()
+        body.add("context", context("WEB", "2.20240726.00.00"))
+        body.addProperty("query", query)
+        return collectVideos(post("search", body, WEB_UA))
+    }
+
+    private val playClients = listOf(
+        "ANDROID" to "19.09.37",
+        "IOS" to "19.09.3",
+        "ANDROID_VR" to "1.60.19",
+        "TVHTML5_SIMPLY_EMBEDDED_PLAYER" to "2.0"
+    )
+
+    /** Direct video link for the player. Progressive mp4 first, then adaptive. */
+    fun play(videoId: String): PlayResult? {
+        for ((name, version) in playClients) {
+            val body = JsonObject()
+            body.add("context", context(name, version))
+            body.addProperty("videoId", videoId)
+            body.addProperty("contentCheckOk", true)
+            body.addProperty("racyCheckOk", true)
+            val answer = post("player", body, STREAM_UA) ?: continue
+
+            val status = answer.getAsJsonObject("playabilityStatus")
+                ?.get("status")?.asString ?: ""
+            if (status != "OK") continue
+
+            val details = answer.getAsJsonObject("videoDetails")
+            val streaming = answer.getAsJsonObject("streamingData") ?: continue
+
+            val url = bestUrl(streaming) ?: continue
+
+            val item = VideoItem(
+                id = videoId,
+                title = details?.get("title")?.asString ?: "",
+                channel = details?.get("author")?.asString ?: "",
+                views = details?.get("viewCount")?.asString?.let { "$it views" } ?: "",
+                duration = details?.get("lengthSeconds")?.asString
+                    ?.toLongOrNull()?.let { sec ->
+                        val m = sec / 60
+                        val s = sec % 60
+                        "$m:${if (s < 10) "0$s" else "$s"}"
+                    } ?: "",
+                thumb = details?.getAsJsonObject("thumbnail")?.let { thumbUrl(details) } ?: ""
+            )
+            return PlayResult(url, item)
+        }
+        return null
+    }
+
+    private fun bestUrl(streaming: JsonObject): String? {
+        // Muxed (video + sound) formats first, highest quality up to 720p.
+        val muxed = streaming.getAsJsonArray("formats") ?: JsonArray()
+        var bestUrl: String? = null
+        var bestHeight = -1
+        for (i in 0 until muxed.size()) {
+            val f = muxed.get(i).asJsonObject
+            val url = f.get("url")?.asString ?: continue
+            val h = f.get("height")?.asInt ?: 0
+            if (h > 720) continue
+            if (h > bestHeight) {
+                bestHeight = h
+                bestUrl = url
+            }
+        }
+        if (bestUrl != null) return bestUrl
+
+        // Fallback: adaptive video-only is not playable with sound, so skip it.
+        return null
+    }
+}

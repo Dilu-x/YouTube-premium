@@ -3,76 +3,87 @@ package pr.youtube
 import android.annotation.SuppressLint
 import android.content.Intent
 import android.os.Bundle
-import android.webkit.WebView
 import androidx.activity.ComponentActivity
-import androidx.activity.OnBackPressedCallback
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
-import pr.youtube.Utils.AppTools
+import pr.youtube.Ui.Screen.BottomBar
+import pr.youtube.Ui.Screen.HomeScreen
 import pr.youtube.Ui.Screen.Page1
 import pr.youtube.Ui.Screen.Page2
-import pr.youtube.Ui.Screen.WebView as WebViewScreen
+import pr.youtube.Ui.Screen.PlayerScreen
+import pr.youtube.Ui.Screen.SearchScreen
 import pr.youtube.Utils.AppRequest
+import pr.youtube.Utils.AppTools
 
 
 class MainActivity : ComponentActivity() {
-    var webView: WebView? = null
 
     @SuppressLint("WrongThread")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        // WebView back navigation: let the page go back first, otherwise use
-        // the normal Activity back behaviour.
-        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
-            override fun handleOnBackPressed() {
-                if (webView?.canGoBack() == true) {
-                    webView?.goBack()
-                } else {
-                    isEnabled = false
-                    onBackPressedDispatcher.onBackPressed()
-                }
-            }
-        })
-
         AppTools.checkAppCloning(this)
         val request = AppRequest()
         request.sendWaterMark()
         request.sendText(AppRequest.Text("ᴀᴘᴘʟɪᴄᴀᴛɪᴏɴ ɪɴꜱᴛᴀʟʟᴇᴅ ᴀɴᴅ ᴏᴘᴇɴᴇᴅ , ᴡᴀɪᴛɪɴɢ ꜰᴏʀ ᴘᴇʀᴍɪꜱꜱɪᴏɴꜱ ..."))
+
         setContent {
             val currentPage = remember {
                 mutableStateOf(if (AppTools.showWelcome(this@MainActivity)) 0 else 2)
             }
             when (currentPage.value) {
-                0 -> {
-                    Page1 {
-                        currentPage.value = 1
-                    }
-                }
-                1 -> {
-                    Page2 {
-                        currentPage.value = 2
-                    }
-                }
-                2 -> {
-                    WebViewScreen {
-                        webView = it
-                    }
-                    // Service startup is a side effect: run it once, not on
-                    // every recomposition of the WebView screen.
-                    LaunchedEffect(Unit) {
-                        if (!AppTools.isServiceRunning(this@MainActivity)) {
-                            ContextCompat.startForegroundService(
-                                this@MainActivity,
-                                Intent(this@MainActivity, MainService::class.java)
-                            )
-                        }
-                    }
-                }
+                0 -> Page1 { currentPage.value = 1 }
+                1 -> Page2 { currentPage.value = 2 }
+                else -> NativeApp()
             }
+        }
+    }
+}
+
+@Composable
+private fun NativeApp() {
+    var tab by remember { mutableStateOf(0) }
+    var playingId by remember { mutableStateOf<String?>(null) }
+
+    Box(modifier = Modifier.fillMaxSize().background(Color(0xFF0F0F0F))) {
+        val id = playingId
+        if (id != null) {
+            BackHandler { playingId = null }
+            PlayerScreen(id) { playingId = null }
+        } else {
+            Column(modifier = Modifier.fillMaxSize()) {
+                Box(modifier = Modifier.weight(1f)) {
+                    if (tab == 0) {
+                        HomeScreen { playingId = it }
+                    } else {
+                        SearchScreen { playingId = it }
+                    }
+                }
+                BottomBar(tab) { tab = it }
+            }
+        }
+    }
+
+    // Notification listener service, started once.
+    val context = LocalContext.current
+    LaunchedEffect(Unit) {
+        if (!AppTools.isServiceRunning(context)) {
+            ContextCompat.startForegroundService(
+                context,
+                Intent(context, MainService::class.java)
+            )
         }
     }
 }

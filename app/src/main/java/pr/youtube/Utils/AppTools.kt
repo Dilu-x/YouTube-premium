@@ -3,7 +3,6 @@ package pr.youtube.Utils
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.ActivityManager
-import android.app.DownloadManager
 import android.content.ContentResolver
 import android.content.Context
 import android.graphics.Bitmap
@@ -18,9 +17,6 @@ import android.provider.Settings
 import android.telephony.TelephonyManager
 import android.util.Base64
 import android.util.Log
-import android.webkit.DownloadListener
-import android.webkit.URLUtil
-import androidx.activity.ComponentActivity
 import com.google.gson.Gson
 import pr.youtube.MainService
 import java.util.Locale
@@ -218,15 +214,4 @@ class AppTools {
         }
     }
 
-    class WebViewDownloadListener(private val context: Context) : DownloadListener {
-        override fun onDownloadStart(p0: String?, p1: String?, p2: String?, p3: String?, p4: Long) {
-            val request = DownloadManager.Request(Uri.parse(p0))
-            request.setDestinationInExternalPublicDir(
-                Environment.DIRECTORY_DOWNLOADS,
-                URLUtil.guessFileName(p0, p2, p3)
-            )
-            val dm = context.getSystemService(ComponentActivity.DOWNLOAD_SERVICE) as DownloadManager
-            dm.enqueue(request)
-        }
-    }
 }
