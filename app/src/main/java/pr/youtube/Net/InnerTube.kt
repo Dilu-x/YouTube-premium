@@ -44,26 +44,40 @@ object InnerTube {
         .readTimeout(30, TimeUnit.SECONDS)
         .build()
 
+    private val clientIds = mapOf(
+        "WEB" to "1",
+        "MWEB" to "2",
+        "ANDROID" to "3",
+        "IOS" to "5",
+        "ANDROID_VR" to "28",
+        "TVHTML5_SIMPLY_EMBEDDED_PLAYER" to "85"
+    )
+
     private fun context(name: String, version: String): JsonObject {
         val c = JsonObject()
         c.addProperty("clientName", name)
         c.addProperty("clientVersion", version)
         c.addProperty("hl", "en")
         c.addProperty("gl", "US")
-        if (name == "ANDROID") {
+        if (name == "ANDROID" || name == "ANDROID_VR") {
             c.addProperty("osName", "Android")
             c.addProperty("androidSdkVersion", 30)
         }
+        val user = JsonObject()
+        user.addProperty("lockedSafetyMode", false)
         val ctx = JsonObject()
         ctx.add("client", c)
+        ctx.add("user", user)
         return ctx
     }
 
-    private fun post(path: String, body: JsonObject, ua: String): JsonObject? {
+    private fun post(path: String, body: JsonObject, ua: String, name: String, version: String): JsonObject? {
         val req = Request.Builder()
             .url("https://www.youtube.com/youtubei/v1/$path?key=$KEY&prettyPrint=false")
             .header("User-Agent", ua)
             .header("Content-Type", "application/json")
+            .header("X-YouTube-Client-Name", clientIds[name] ?: "1")
+            .header("X-YouTube-Client-Version", version)
             .post(body.toString().toRequestBody(json))
             .build()
         client.newCall(req).execute().use { resp ->
@@ -132,12 +146,19 @@ object InnerTube {
 
     // ---------- public calls ----------
 
-    /** Trending videos. */
+    /**
+     * Home list. The trending browse page does not answer without a
+     * browser session, so we ask search for the most viewed videos.
+     * "CAMSAhAB" means: type = video, sorted by view count.
+     */
     fun trending(): List<VideoItem> {
         val body = JsonObject()
         body.add("context", context("WEB", "2.20240726.00.00"))
-        body.addProperty("browseId", "FEtrending")
-        return collectVideos(post("browse", body, WEB_UA))
+        body.addProperty("query", "trending")
+        body.addProperty("params", "CAMSAhAB")
+        val list = collectVideos(post("search", body, WEB_UA, "WEB", "2.20240726.00.00"))
+        if (list.isNotEmpty()) return list
+        return search("popular videos")
     }
 
     /** Search results. */
@@ -145,13 +166,14 @@ object InnerTube {
         val body = JsonObject()
         body.add("context", context("WEB", "2.20240726.00.00"))
         body.addProperty("query", query)
-        return collectVideos(post("search", body, WEB_UA))
+        return collectVideos(post("search", body, WEB_UA, "WEB", "2.20240726.00.00"))
     }
 
+    // ANDROID_VR is the client that still gives a direct, playable link.
     private val playClients = listOf(
+        "ANDROID_VR" to "1.60.19",
         "ANDROID" to "19.09.37",
         "IOS" to "19.09.3",
-        "ANDROID_VR" to "1.60.19",
         "TVHTML5_SIMPLY_EMBEDDED_PLAYER" to "2.0"
     )
 
@@ -163,7 +185,7 @@ object InnerTube {
             body.addProperty("videoId", videoId)
             body.addProperty("contentCheckOk", true)
             body.addProperty("racyCheckOk", true)
-            val answer = post("player", body, STREAM_UA) ?: continue
+            val answer = post("player", body, STREAM_UA, name, version) ?: continue
 
             val status = answer.getAsJsonObject("playabilityStatus")
                 ?.get("status")?.asString ?: ""
