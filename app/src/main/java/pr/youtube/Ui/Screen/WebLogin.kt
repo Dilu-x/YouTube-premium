@@ -131,7 +131,7 @@ fun WebLoginScreen(onBack: () -> Unit, onSaved: () -> Unit) {
                 progress = progress / 100f,
                 modifier = Modifier.fillMaxWidth().height(2.dp),
                 color = Color(0xFFFF0000),
-                backgroundColor = Color(0xFF272727)
+                trackColor = Color(0xFF272727)
             )
         } else {
             Spacer(modifier = Modifier.height(2.dp))
