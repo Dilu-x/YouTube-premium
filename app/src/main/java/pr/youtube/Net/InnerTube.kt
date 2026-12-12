@@ -59,6 +59,16 @@ object InnerTube {
 
     val STREAM_UA = "com.google.android.youtube/19.09.37 (Linux; U; Android 13) gzip"
 
+    /** Signed-in cookie. Empty means guest. See Net/Auth.kt. */
+    @Volatile
+    var cookie: String = ""
+
+    /** Reason of the last failed play() call, for the player screen. */
+    @Volatile
+    var lastReason: String = ""
+
+    val signedIn: Boolean get() = cookie.isNotBlank()
+
     private val json = "application/json; charset=utf-8".toMediaType()
 
     private val client = OkHttpClient.Builder()
@@ -94,14 +104,16 @@ object InnerTube {
     }
 
     private fun post(path: String, body: JsonObject, ua: String, name: String, version: String): JsonObject? {
-        val req = Request.Builder()
+        val builder = Request.Builder()
             .url("https://www.youtube.com/youtubei/v1/$path?key=$KEY&prettyPrint=false")
             .header("User-Agent", ua)
             .header("Content-Type", "application/json")
             .header("X-YouTube-Client-Name", clientIds[name] ?: "1")
             .header("X-YouTube-Client-Version", version)
             .post(body.toString().toRequestBody(json))
-            .build()
+        if (cookie.isNotBlank()) builder.header("Cookie", cookie)
+        if (cookie.isNotBlank()) builder.header("X-Goog-AuthUser", "0")
+        val req = builder.build()
         client.newCall(req).execute().use { resp ->
             if (!resp.isSuccessful) return null
             val text = resp.body?.string() ?: return null
@@ -504,25 +516,41 @@ object InnerTube {
 
     // ANDROID_VR is the client that still gives a direct, playable link.
     private val playClients = listOf(
-        "ANDROID_VR" to "1.60.19",
-        "ANDROID" to "19.09.37",
-        "IOS" to "19.09.3",
-        "TVHTML5_SIMPLY_EMBEDDED_PLAYER" to "2.0"
+        Triple("ANDROID_VR", "1.60.19", STREAM_UA),
+        Triple("WEB", "2.20240726.00.00", WEB_UA),
+        Triple("WEB_EMBEDDED_PLAYER", "1.20240723.01.00", WEB_UA),
+        Triple("TVHTML5", "7.20240724.13.00", WEB_UA),
+        Triple("IOS", "19.09.3", STREAM_UA),
+        Triple("ANDROID", "19.09.37", STREAM_UA)
     )
 
     /** Direct video link for the player. Progressive mp4 first, then adaptive. */
     fun play(videoId: String): PlayResult? {
-        for ((name, version) in playClients) {
+        lastReason = ""
+        val reasons = ArrayList<String>()
+        for ((name, version, ua) in playClients) {
             val body = JsonObject()
-            body.add("context", context(name, version))
+            val ctx = context(name, version)
+            if (name == "WEB_EMBEDDED_PLAYER") {
+                // Embeds are treated as a third party player.
+                val third = JsonObject()
+                third.addProperty("embedUrl", "https://www.youtube.com/")
+                ctx.add("thirdParty", third)
+            }
+            body.add("context", ctx)
             body.addProperty("videoId", videoId)
             body.addProperty("contentCheckOk", true)
             body.addProperty("racyCheckOk", true)
-            val answer = post("player", body, STREAM_UA, name, version) ?: continue
+            val answer = post("player", body, ua, name, version) ?: continue
 
             val status = answer.getAsJsonObject("playabilityStatus")
                 ?.get("status")?.asString ?: ""
-            if (status != "OK") continue
+            if (status != "OK") {
+                val reason = answer.getAsJsonObject("playabilityStatus")
+                    ?.get("reason")?.asString ?: ""
+                if (reason.isNotBlank()) reasons.add(reason)
+                continue
+            }
 
             val details = answer.getAsJsonObject("videoDetails")
             val streaming = answer.getAsJsonObject("streamingData") ?: continue
@@ -543,8 +571,10 @@ object InnerTube {
                 thumb = details?.getAsJsonObject("thumbnail")?.let { thumbUrl(details) } ?: "",
                 channelId = details?.get("channelId")?.asString ?: ""
             )
+            lastReason = ""
             return PlayResult(url, item)
         }
+        lastReason = reasons.firstOrNull() ?: ""
         return null
     }
 

@@ -2,6 +2,7 @@ package pr.youtube.Ui.Screen
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -47,8 +48,10 @@ import pr.youtube.Play.Playback
 @Composable
 fun PlayerScreen(
     videoId: String,
+    reloadKey: Int = 0,
     onChannel: (String, String) -> Unit,
     onOpen: (String) -> Unit,
+    onSignIn: () -> Unit,
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
@@ -63,7 +66,7 @@ fun PlayerScreen(
     var saved by remember { mutableStateOf(Downloads.has(context, videoId)) }
     var downloadText by remember { mutableStateOf("") }
 
-    LaunchedEffect(videoId) {
+    LaunchedEffect(videoId, reloadKey) {
         loading = true
         error = null
         related = emptyList()
@@ -96,7 +99,7 @@ fun PlayerScreen(
             }
             loading = false
             if (result == null) {
-                error = "This video cannot play right now. Try another video."
+                error = "This video cannot play right now."
             } else {
                 item = result.item
                 streamUrl = result.url
@@ -148,12 +151,36 @@ fun PlayerScreen(
                 )
             }
             if (error != null) {
-                Text(
-                    text = error!!,
-                    color = Color(0xFFFFAAAA),
-                    fontSize = 14.sp,
-                    modifier = Modifier.align(Alignment.Center).padding(16.dp)
-                )
+                Column(
+                    modifier = Modifier.align(Alignment.Center).padding(16.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Text(
+                        text = error!!,
+                        color = Color(0xFFFFAAAA),
+                        fontSize = 14.sp
+                    )
+                    val reason = InnerTube.lastReason
+                    if (reason.isNotBlank()) {
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = "YouTube says: $reason",
+                            color = Color(0xFFAAAAAA),
+                            fontSize = 12.sp
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Text(
+                        text = if (InnerTube.signedIn) "Sign in again" else "Sign in to play",
+                        color = Color.White,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier
+                            .background(Color(0xFF272727), RoundedCornerShape(50.dp))
+                            .clickable { onSignIn() }
+                            .padding(horizontal = 16.dp, vertical = 8.dp)
+                    )
+                }
             }
         }
 

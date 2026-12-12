@@ -71,10 +71,11 @@ object Downloads {
         onProgress: (Int) -> Unit
     ): Boolean {
         val target = file(context, video.id)
-        val request = Request.Builder()
+        val builder = Request.Builder()
             .url(url)
             .header("User-Agent", InnerTube.STREAM_UA)
-            .build()
+        if (InnerTube.cookie.isNotBlank()) builder.header("Cookie", InnerTube.cookie)
+        val request = builder.build()
         return try {
             client.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) return false

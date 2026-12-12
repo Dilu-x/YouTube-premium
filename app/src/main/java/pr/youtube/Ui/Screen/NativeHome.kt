@@ -19,6 +19,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Search
@@ -57,7 +58,7 @@ private val CARD = Color(0xFF1A1A1A)
 private val GREY = Color(0xFFAAAAAA)
 
 @Composable
-fun HomeScreen(onOpen: (String) -> Unit) {
+fun HomeScreen(onOpen: (String) -> Unit, onAccount: () -> Unit) {
     var videos by remember { mutableStateOf<List<VideoItem>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -75,7 +76,7 @@ fun HomeScreen(onOpen: (String) -> Unit) {
     }
 
     Column(modifier = Modifier.fillMaxSize().background(BG)) {
-        BrandBar()
+        BrandBar(onAccount)
         when {
             loading -> CenterBox { CircularProgressIndicator(color = Color(0xFFFF0000)) }
             error != null -> CenterBox {
@@ -88,14 +89,14 @@ fun HomeScreen(onOpen: (String) -> Unit) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SearchScreen(onOpen: (String) -> Unit) {
+fun SearchScreen(onOpen: (String) -> Unit, onAccount: () -> Unit) {
     var query by remember { mutableStateOf("") }
     var videos by remember { mutableStateOf<List<VideoItem>>(emptyList()) }
     var loading by remember { mutableStateOf(false) }
     var searched by remember { mutableStateOf(false) }
 
     Column(modifier = Modifier.fillMaxSize().background(BG)) {
-        BrandBar()
+        BrandBar(onAccount)
         OutlinedTextField(
             value = query,
             onValueChange = { query = it },
@@ -446,7 +447,7 @@ fun PlaylistScreen(
 // ---------------- Downloads ----------------
 
 @Composable
-fun DownloadsScreen(onOpen: (String) -> Unit) {
+fun DownloadsScreen(onOpen: (String) -> Unit, onAccount: () -> Unit) {
     val context = LocalContext.current
     var items by remember { mutableStateOf(Downloads.list(context)) }
 
@@ -455,7 +456,7 @@ fun DownloadsScreen(onOpen: (String) -> Unit) {
     }
 
     Column(modifier = Modifier.fillMaxSize().background(BG)) {
-        BrandBar()
+        BrandBar(onAccount)
         if (items.isEmpty()) {
             CenterBox {
                 Text(
@@ -513,7 +514,7 @@ fun DownloadsScreen(onOpen: (String) -> Unit) {
 // ---------------- Shared parts ----------------
 
 @Composable
-private fun BrandBar() {
+private fun BrandBar(onAccount: () -> Unit) {
     Row(
         modifier = Modifier.fillMaxWidth().padding(start = 14.dp, top = 14.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -521,6 +522,13 @@ private fun BrandBar() {
         Text(text = "YouTube", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
         Spacer(modifier = Modifier.width(6.dp))
         Text(text = "PREMIUM", color = Color(0xFFD4AF37), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+        Spacer(modifier = Modifier.weight(1f))
+        Icon(
+            imageVector = Icons.Filled.AccountCircle,
+            contentDescription = "Account",
+            tint = Color.White,
+            modifier = Modifier.clickable { onAccount() }.padding(horizontal = 10.dp, vertical = 4.dp)
+        )
     }
 }
 

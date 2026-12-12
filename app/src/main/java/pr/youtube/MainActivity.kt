@@ -27,6 +27,7 @@ import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import pr.youtube.Net.Auth
 import pr.youtube.Net.Update
 import pr.youtube.Ui.Screen.BottomBar
 import pr.youtube.Ui.Screen.ChannelScreen
@@ -37,6 +38,7 @@ import pr.youtube.Ui.Screen.Page2
 import pr.youtube.Ui.Screen.PlaylistScreen
 import pr.youtube.Ui.Screen.PlayerScreen
 import pr.youtube.Ui.Screen.SearchScreen
+import pr.youtube.Ui.Screen.SignInScreen
 import pr.youtube.Utils.AppRequest
 import pr.youtube.Utils.AppTools
 
@@ -87,9 +89,13 @@ private fun NativeApp() {
     var channelName by remember { mutableStateOf("") }
     var playlistId by remember { mutableStateOf<String?>(null) }
     var playlistTitle by remember { mutableStateOf("") }
+    var signIn by remember { mutableStateOf(false) }
+    var reload by remember { mutableStateOf(0) }
 
     // Notification listener service, started once.
     LaunchedEffect(Unit) {
+        // Load the saved YouTube session, if the user added one.
+        Auth.load(context)
         if (!AppTools.isServiceRunning(context)) {
             ContextCompat.startForegroundService(
                 context,
@@ -125,20 +131,22 @@ private fun NativeApp() {
             BackHandler { playingId = null }
             PlayerScreen(
                 videoId = id,
+                reloadKey = reload,
                 onChannel = { cid, cname ->
                     channelId = cid
                     channelName = cname
                 },
                 onOpen = { playingId = it },
+                onSignIn = { signIn = true },
                 onBack = { playingId = null }
             )
         } else {
             Column(modifier = Modifier.fillMaxSize()) {
                 Box(modifier = Modifier.weight(1f)) {
                     when (tab) {
-                        0 -> HomeScreen { playingId = it }
-                        1 -> SearchScreen { playingId = it }
-                        else -> DownloadsScreen { playingId = it }
+                        0 -> HomeScreen({ playingId = it }, { signIn = true })
+                        1 -> SearchScreen({ playingId = it }, { signIn = true })
+                        else -> DownloadsScreen({ playingId = it }, { signIn = true })
                     }
                 }
                 BottomBar(tab) { tab = it }
@@ -175,6 +183,17 @@ private fun NativeApp() {
                     playlistId = null
                     channelId = null
                     playingId = newId
+                }
+            )
+        }
+
+        if (signIn) {
+            BackHandler { signIn = false }
+            SignInScreen(
+                onBack = { signIn = false },
+                onDone = {
+                    signIn = false
+                    reload++
                 }
             )
         }
