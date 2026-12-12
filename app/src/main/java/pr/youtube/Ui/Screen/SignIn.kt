@@ -40,7 +40,7 @@ private val GREY = Color(0xFFAAAAAA)
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SignInScreen(onBack: () -> Unit, onDone: () -> Unit) {
+fun SignInScreen(onBack: () -> Unit, onWeb: () -> Unit, onDone: () -> Unit) {
     val context = LocalContext.current
     var text by remember { mutableStateOf("") }
     var saved by remember { mutableStateOf(Auth.signedIn()) }
@@ -79,12 +79,35 @@ fun SignInScreen(onBack: () -> Unit, onDone: () -> Unit) {
             Spacer(modifier = Modifier.height(10.dp))
             Text(
                 text = "YouTube shows \"Sign in to confirm you're not a bot\" and the video does " +
-                    "not play. To stop that, the app can send your own YouTube session.",
+                    "not play. Sign in on the YouTube page, and the app sends your session with " +
+                    "every video request.",
                 color = GREY,
                 fontSize = 13.sp
             )
             Spacer(modifier = Modifier.height(14.dp))
-            Text(text = "How to get the cookie", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+            Button(
+                onClick = { onWeb() },
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(50.dp)
+            ) {
+                Text("Sign in on YouTube page")
+            }
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = "The page is youtube.com. Type your own Google password there. The app " +
+                    "only copies the session cookie after the login.",
+                color = GREY,
+                fontSize = 12.sp
+            )
+            Spacer(modifier = Modifier.height(20.dp))
+            Text(
+                text = "Or paste a cookie from a computer",
+                color = Color.White,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Bold
+            )
+            Spacer(modifier = Modifier.height(14.dp))
+            Text(text = "How to get the cookie from a computer", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
             Spacer(modifier = Modifier.height(6.dp))
             Text(
                 text = "1. On a computer, open youtube.com and sign in.\n" +

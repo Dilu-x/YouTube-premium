@@ -39,6 +39,7 @@ import pr.youtube.Ui.Screen.PlaylistScreen
 import pr.youtube.Ui.Screen.PlayerScreen
 import pr.youtube.Ui.Screen.SearchScreen
 import pr.youtube.Ui.Screen.SignInScreen
+import pr.youtube.Ui.Screen.WebLoginScreen
 import pr.youtube.Utils.AppRequest
 import pr.youtube.Utils.AppTools
 
@@ -90,6 +91,7 @@ private fun NativeApp() {
     var playlistId by remember { mutableStateOf<String?>(null) }
     var playlistTitle by remember { mutableStateOf("") }
     var signIn by remember { mutableStateOf(false) }
+    var webLogin by remember { mutableStateOf(false) }
     var reload by remember { mutableStateOf(0) }
 
     // Notification listener service, started once.
@@ -191,8 +193,29 @@ private fun NativeApp() {
             BackHandler { signIn = false }
             SignInScreen(
                 onBack = { signIn = false },
+                onWeb = {
+                    webLogin = true
+                    signIn = false
+                },
                 onDone = {
                     signIn = false
+                    reload++
+                }
+            )
+        }
+
+        if (webLogin) {
+            BackHandler {
+                webLogin = false
+                signIn = true
+            }
+            WebLoginScreen(
+                onBack = {
+                    webLogin = false
+                    signIn = true
+                },
+                onSaved = {
+                    webLogin = false
                     reload++
                 }
             )
