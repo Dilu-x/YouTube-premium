@@ -44,7 +44,11 @@ import pr.youtube.Net.PlayResult
  * so no web page and no WebView are used.
  */
 @Composable
-fun PlayerScreen(videoId: String, onBack: () -> Unit) {
+fun PlayerScreen(
+    videoId: String,
+    onChannel: (String, String) -> Unit,
+    onBack: () -> Unit
+) {
     val context = LocalContext.current
     var result by remember { mutableStateOf<PlayResult?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -143,7 +147,11 @@ fun PlayerScreen(videoId: String, onBack: () -> Unit) {
                 text = listOf(item.channel, item.views).filter { it.isNotBlank() }.joinToString(" • "),
                 color = Color(0xFFAAAAAA),
                 fontSize = 13.sp,
-                modifier = Modifier.padding(horizontal = 14.dp)
+                modifier = Modifier
+                    .padding(horizontal = 14.dp)
+                    .clickable(enabled = item.channelId.isNotBlank()) {
+                        onChannel(item.channelId, item.channel)
+                    }
             )
             Spacer(modifier = Modifier.width(8.dp))
             AsyncImage(

@@ -21,6 +21,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
 import pr.youtube.Ui.Screen.BottomBar
+import pr.youtube.Ui.Screen.ChannelScreen
 import pr.youtube.Ui.Screen.HomeScreen
 import pr.youtube.Ui.Screen.Page1
 import pr.youtube.Ui.Screen.Page2
@@ -58,12 +59,21 @@ class MainActivity : ComponentActivity() {
 private fun NativeApp() {
     var tab by remember { mutableStateOf(0) }
     var playingId by remember { mutableStateOf<String?>(null) }
+    var channelId by remember { mutableStateOf<String?>(null) }
+    var channelName by remember { mutableStateOf("") }
 
     Box(modifier = Modifier.fillMaxSize().background(Color(0xFF0F0F0F))) {
         val id = playingId
         if (id != null) {
             BackHandler { playingId = null }
-            PlayerScreen(id) { playingId = null }
+            PlayerScreen(
+                videoId = id,
+                onChannel = { cid, cname ->
+                    channelId = cid
+                    channelName = cname
+                },
+                onBack = { playingId = null }
+            )
         } else {
             Column(modifier = Modifier.fillMaxSize()) {
                 Box(modifier = Modifier.weight(1f)) {
@@ -75,6 +85,21 @@ private fun NativeApp() {
                 }
                 BottomBar(tab) { tab = it }
             }
+        }
+
+        // Channel page opens over the player, so audio keeps playing.
+        val cid = channelId
+        if (cid != null) {
+            BackHandler { channelId = null }
+            ChannelScreen(
+                channelId = cid,
+                fallbackName = channelName,
+                onBack = { channelId = null },
+                onOpen = { newId ->
+                    channelId = null
+                    playingId = newId
+                }
+            )
         }
     }
 

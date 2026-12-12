@@ -131,6 +131,63 @@ fun SearchScreen(onOpen: (String) -> Unit) {
 }
 
 @Composable
+fun ChannelScreen(
+    channelId: String,
+    fallbackName: String,
+    onBack: () -> Unit,
+    onOpen: (String) -> Unit
+) {
+    var name by remember { mutableStateOf(fallbackName) }
+    var videos by remember { mutableStateOf<List<VideoItem>>(emptyList()) }
+    var loading by remember { mutableStateOf(true) }
+
+    LaunchedEffect(channelId) {
+        val result = withContext(Dispatchers.IO) {
+            try {
+                InnerTube.channel(channelId)
+            } catch (e: Exception) {
+                null
+            }
+        }
+        loading = false
+        if (result != null) {
+            videos = result.videos
+            if (result.name.isNotBlank()) name = result.name
+        }
+    }
+
+    Column(modifier = Modifier.fillMaxSize().background(BG)) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(start = 6.dp, top = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "Back",
+                color = Color.White,
+                fontSize = 15.sp,
+                modifier = Modifier.clickable { onBack() }.padding(8.dp)
+            )
+            Text(
+                text = name.ifBlank { "Channel" },
+                color = Color.White,
+                fontSize = 18.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(start = 4.dp)
+            )
+        }
+        when {
+            loading -> CenterBox { CircularProgressIndicator(color = Color(0xFFFF0000)) }
+            videos.isEmpty() -> CenterBox {
+                Text("No videos on this channel.", color = GREY, fontSize = 15.sp)
+            }
+            else -> VideoList(videos, onOpen)
+        }
+    }
+}
+
+@Composable
 private fun BrandBar() {
     Row(
         modifier = Modifier.fillMaxWidth().padding(start = 14.dp, top = 14.dp, bottom = 6.dp),

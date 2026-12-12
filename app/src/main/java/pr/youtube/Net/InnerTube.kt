@@ -16,7 +16,13 @@ data class VideoItem(
     val channel: String,
     val views: String,
     val duration: String,
-    val thumb: String
+    val thumb: String,
+    val channelId: String = ""
+)
+
+data class ChannelVideos(
+    val name: String,
+    val videos: List<VideoItem>
 )
 
 data class PlayResult(
@@ -116,7 +122,43 @@ object InnerTube {
         val channel = text(v, "ownerText").ifBlank { text(v, "longBylineText") }
         val views = text(v, "viewCountText").ifBlank { text(v, "shortViewCountText") }
         val dur = text(v, "lengthText")
-        return VideoItem(id, title, channel, views, dur, thumbUrl(v))
+        val owner = v.getAsJsonObject("ownerText")?.getAsJsonArray("runs")
+            ?.firstOrNull()?.asJsonObject
+            ?.getAsJsonObject("navigationEndpoint")
+            ?.getAsJsonObject("browseEndpoint")
+            ?.get("browseId")?.asString ?: ""
+        return VideoItem(id, title, channel, views, dur, thumbUrl(v), owner)
+    }
+
+    /** New YouTube card format (used on channel pages). */
+    private fun mapLockup(l: JsonObject, channelId: String): VideoItem? {
+        val type = l.get("contentType")?.asString ?: ""
+        if (type != "LOCKUP_CONTENT_TYPE_VIDEO") return null
+        val id = l.get("contentId")?.asString ?: return null
+        val md = l.getAsJsonObject("metadata")?.getAsJsonObject("lockupMetadataViewModel") ?: return null
+        val title = md.getAsJsonObject("title")?.get("content")?.asString ?: return null
+        val rows = md.getAsJsonObject("metadata")
+            ?.getAsJsonObject("contentMetadataViewModel")
+            ?.getAsJsonArray("metadataRows")
+        var views = ""
+        var age = ""
+        if (rows != null && rows.size() > 0) {
+            val parts = rows.get(0).asJsonObject.getAsJsonArray("metadataParts")
+            if (parts != null && parts.size() > 0) {
+                views = parts.get(0).asJsonObject.getAsJsonObject("text")
+                    ?.get("content")?.asString ?: ""
+                if (parts.size() > 1) {
+                    age = parts.get(1).asJsonObject.getAsJsonObject("text")
+                        ?.get("content")?.asString ?: ""
+                }
+            }
+        }
+        val sources = l.getAsJsonObject("contentImage")
+            ?.getAsJsonObject("thumbnailViewModel")
+            ?.getAsJsonObject("image")?.getAsJsonArray("sources")
+        val thumb = if (sources != null && sources.size() > 0)
+            sources.get(sources.size() - 1).asJsonObject.get("url")?.asString ?: "" else ""
+        return VideoItem(id, title, age, views, "", thumb, channelId)
     }
 
     private fun collectVideos(root: JsonElement?): List<VideoItem> {
@@ -169,6 +211,68 @@ object InnerTube {
         return collectVideos(post("search", body, WEB_UA, "WEB", "2.20240726.00.00"))
     }
 
+    private fun findFirst(e: JsonElement?, key: String): JsonObject? {
+        if (e == null) return null
+        if (e.isJsonObject) {
+            val o = e.asJsonObject
+            val direct = o.get(key)
+            if (direct != null && direct.isJsonObject) return direct.asJsonObject
+            for (k in o.keySet()) {
+                val r = findFirst(o.get(k), key)
+                if (r != null) return r
+            }
+        } else if (e.isJsonArray) {
+            for (x in e.asJsonArray) {
+                val r = findFirst(x, key)
+                if (r != null) return r
+            }
+        }
+        return null
+    }
+
+    /** Videos of one channel (the Videos tab). */
+    fun channel(channelId: String): ChannelVideos {
+        if (channelId.isBlank()) return ChannelVideos("", emptyList())
+        val body = JsonObject()
+        body.add("context", context("WEB", "2.20240726.00.00"))
+        body.addProperty("browseId", channelId)
+        // Params for the Videos tab.
+        body.addProperty("params", "EgZ2aWRlb3PyBgQKAjoA")
+        val root = post("browse", body, WEB_UA, "WEB", "2.20240726.00.00")
+            ?: return ChannelVideos("", emptyList())
+
+        val header = findFirst(root, "pageHeaderViewModel")
+        val name = header?.getAsJsonObject("title")
+            ?.getAsJsonObject("dynamicTextViewModel")
+            ?.getAsJsonObject("text")
+            ?.get("content")?.asString ?: ""
+
+        val videos = ArrayList<VideoItem>()
+        val seen = HashSet<String>()
+
+        fun walk(e: JsonElement?) {
+            if (e == null) return
+            if (e.isJsonObject) {
+                val o = e.asJsonObject
+                for (k in o.keySet()) {
+                    val child = o.get(k)
+                    if (child != null && child.isJsonObject) {
+                        when (k) {
+                            "lockupViewModel" -> mapLockup(child.asJsonObject, channelId)
+                            "videoRenderer", "gridVideoRenderer" -> mapVideo(child.asJsonObject)
+                            else -> null
+                        }?.let { if (seen.add(it.id)) videos.add(it) }
+                    }
+                    walk(child)
+                }
+            } else if (e.isJsonArray) {
+                for (x in e.asJsonArray) walk(x)
+            }
+        }
+        walk(root)
+        return ChannelVideos(name, videos)
+    }
+
     // ANDROID_VR is the client that still gives a direct, playable link.
     private val playClients = listOf(
         "ANDROID_VR" to "1.60.19",
@@ -207,7 +311,8 @@ object InnerTube {
                         val s = sec % 60
                         "$m:${if (s < 10) "0$s" else "$s"}"
                     } ?: "",
-                thumb = details?.getAsJsonObject("thumbnail")?.let { thumbUrl(details) } ?: ""
+                thumb = details?.getAsJsonObject("thumbnail")?.let { thumbUrl(details) } ?: "",
+                channelId = details?.get("channelId")?.asString ?: ""
             )
             return PlayResult(url, item)
         }
