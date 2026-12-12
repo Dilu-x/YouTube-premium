@@ -72,6 +72,7 @@ private fun NativeApp() {
                     channelId = cid
                     channelName = cname
                 },
+                onOpen = { playingId = it },
                 onBack = { playingId = null }
             )
         } else {

@@ -216,7 +216,7 @@ private fun VideoList(videos: List<VideoItem>, onOpen: (String) -> Unit) {
 }
 
 @Composable
-private fun VideoRow(video: VideoItem, onClick: () -> Unit) {
+fun VideoRow(video: VideoItem, onClick: () -> Unit) {
     Column(modifier = Modifier.fillMaxWidth().clickable { onClick() }) {
         Box(
             modifier = Modifier

@@ -140,25 +140,62 @@ object InnerTube {
         val rows = md.getAsJsonObject("metadata")
             ?.getAsJsonObject("contentMetadataViewModel")
             ?.getAsJsonArray("metadataRows")
-        var views = ""
-        var age = ""
-        if (rows != null && rows.size() > 0) {
-            val parts = rows.get(0).asJsonObject.getAsJsonArray("metadataParts")
-            if (parts != null && parts.size() > 0) {
-                views = parts.get(0).asJsonObject.getAsJsonObject("text")
-                    ?.get("content")?.asString ?: ""
-                if (parts.size() > 1) {
-                    age = parts.get(1).asJsonObject.getAsJsonObject("text")
-                        ?.get("content")?.asString ?: ""
+        val parts = ArrayList<String>()
+        if (rows != null) {
+            for (i in 0 until rows.size()) {
+                val list = rows.get(i).asJsonObject.getAsJsonArray("metadataParts") ?: continue
+                for (j in 0 until list.size()) {
+                    val t = list.get(j).asJsonObject.getAsJsonObject("text")
+                        ?.get("content")?.asString
+                    if (!t.isNullOrBlank()) parts.add(t)
                 }
             }
         }
+        val views = parts.firstOrNull { it.contains("view", true) } ?: ""
+        val age = parts.firstOrNull {
+            it != views && Regex("(ago|hour|day|week|month|year)", RegexOption.IGNORE_CASE).containsMatchIn(it)
+        } ?: ""
+        val channel = parts.firstOrNull { it != views && it != age } ?: ""
         val sources = l.getAsJsonObject("contentImage")
             ?.getAsJsonObject("thumbnailViewModel")
             ?.getAsJsonObject("image")?.getAsJsonArray("sources")
         val thumb = if (sources != null && sources.size() > 0)
             sources.get(sources.size() - 1).asJsonObject.get("url")?.asString ?: "" else ""
-        return VideoItem(id, title, age, views, "", thumb, channelId)
+        return VideoItem(id, title, channel, views, age, thumb, channelId)
+    }
+
+    /** Videos next to the one that is playing. */
+    fun related(videoId: String): List<VideoItem> {
+        val body = JsonObject()
+        body.add("context", context("WEB", "2.20240726.00.00"))
+        body.addProperty("videoId", videoId)
+        val root = post("next", body, WEB_UA, "WEB", "2.20240726.00.00") ?: return emptyList()
+
+        val out = ArrayList<VideoItem>()
+        val seen = HashSet<String>()
+        seen.add(videoId)
+
+        fun walk(e: JsonElement?) {
+            if (e == null) return
+            if (e.isJsonObject) {
+                val o = e.asJsonObject
+                for (k in o.keySet()) {
+                    val child = o.get(k)
+                    if (child != null && child.isJsonObject) {
+                        when (k) {
+                            "lockupViewModel" -> mapLockup(child.asJsonObject, "")
+                            "videoRenderer" -> mapVideo(child.asJsonObject)
+                            else -> null
+                        }?.let { if (seen.add(it.id)) out.add(it) }
+                    }
+                    walk(child)
+                }
+            } else if (e.isJsonArray) {
+                for (x in e.asJsonArray) walk(x)
+            }
+        }
+        walk(root)
+        return out
     }
 
     private fun collectVideos(root: JsonElement?): List<VideoItem> {

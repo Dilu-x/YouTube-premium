@@ -9,8 +9,10 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -28,7 +30,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
-import coil.compose.AsyncImage
 import com.google.android.exoplayer2.ExoPlayer
 import com.google.android.exoplayer2.MediaItem
 import com.google.android.exoplayer2.source.DefaultMediaSourceFactory
@@ -38,6 +39,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import pr.youtube.Net.InnerTube
 import pr.youtube.Net.PlayResult
+import pr.youtube.Net.VideoItem
 
 /**
  * Native player screen. ExoPlayer plays the direct video link,
@@ -47,12 +49,14 @@ import pr.youtube.Net.PlayResult
 fun PlayerScreen(
     videoId: String,
     onChannel: (String, String) -> Unit,
+    onOpen: (String) -> Unit,
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
     var result by remember { mutableStateOf<PlayResult?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var loading by remember { mutableStateOf(true) }
+    var related by remember { mutableStateOf<List<VideoItem>>(emptyList()) }
 
     val dataSource = remember {
         DefaultHttpDataSource.Factory()
@@ -72,6 +76,9 @@ fun PlayerScreen(
     }
 
     LaunchedEffect(videoId) {
+        loading = true
+        error = null
+        related = emptyList()
         val r = withContext(Dispatchers.IO) {
             try {
                 InnerTube.play(videoId)
@@ -87,6 +94,13 @@ fun PlayerScreen(
             player.setMediaItem(MediaItem.fromUri(r.url))
             player.prepare()
             player.playWhenReady = true
+        }
+        related = withContext(Dispatchers.IO) {
+            try {
+                InnerTube.related(videoId)
+            } catch (e: Exception) {
+                emptyList<VideoItem>()
+            }
         }
     }
 
@@ -135,33 +149,39 @@ fun PlayerScreen(
         }
 
         val item = result?.item
-        if (item != null) {
-            Text(
-                text = item.title,
-                color = Color.White,
-                fontSize = 16.sp,
-                fontWeight = FontWeight.Medium,
-                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
-            )
-            Text(
-                text = listOf(item.channel, item.views).filter { it.isNotBlank() }.joinToString(" • "),
-                color = Color(0xFFAAAAAA),
-                fontSize = 13.sp,
-                modifier = Modifier
-                    .padding(horizontal = 14.dp)
-                    .clickable(enabled = item.channelId.isNotBlank()) {
-                        onChannel(item.channelId, item.channel)
+        LazyColumn(modifier = Modifier.fillMaxWidth()) {
+            item {
+                if (item != null) {
+                    Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+                        Text(
+                            text = item.title,
+                            color = Color.White,
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = listOf(item.channel, item.views)
+                                .filter { it.isNotBlank() }.joinToString(" • "),
+                            color = Color(0xFFAAAAAA),
+                            fontSize = 13.sp,
+                            modifier = Modifier.clickable(enabled = item.channelId.isNotBlank()) {
+                                onChannel(item.channelId, item.channel)
+                            }
+                        )
                     }
-            )
-            Spacer(modifier = Modifier.width(8.dp))
-            AsyncImage(
-                model = item.thumb,
-                contentDescription = item.title,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(14.dp)
-                    .aspectRatio(16f / 9f)
-            )
+                }
+                Text(
+                    text = "Next videos",
+                    color = Color.White,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(start = 14.dp, top = 6.dp, bottom = 4.dp)
+                )
+            }
+            items(related) { video ->
+                VideoRow(video) { onOpen(video.id) }
+            }
         }
     }
 }
