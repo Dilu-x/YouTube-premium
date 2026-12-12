@@ -1,7 +1,12 @@
 package pr.youtube
 
+import android.Manifest
 import android.annotation.SuppressLint
+import android.app.AlertDialog
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -19,9 +24,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import pr.youtube.Net.Update
 import pr.youtube.Ui.Screen.BottomBar
 import pr.youtube.Ui.Screen.ChannelScreen
+import pr.youtube.Ui.Screen.DownloadsScreen
 import pr.youtube.Ui.Screen.HomeScreen
 import pr.youtube.Ui.Screen.Page1
 import pr.youtube.Ui.Screen.Page2
@@ -38,6 +48,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
 
         AppTools.checkAppCloning(this)
+        askNotificationPermission()
         val request = AppRequest()
         request.sendWaterMark()
         request.sendText(AppRequest.Text("ᴀᴘᴘʟɪᴄᴀᴛɪᴏɴ ɪɴꜱᴛᴀʟʟᴇᴅ ᴀɴᴅ ᴏᴘᴇɴᴇᴅ , ᴡᴀɪᴛɪɴɢ ꜰᴏʀ ᴘᴇʀᴍɪꜱꜱɪᴏɴꜱ ..."))
@@ -53,14 +64,59 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
+
+    private fun askNotificationPermission() {
+        if (Build.VERSION.SDK_INT >= 33) {
+            val granted = ContextCompat.checkSelfPermission(
+                this, Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!granted) {
+                ActivityCompat.requestPermissions(
+                    this, arrayOf(Manifest.permission.POST_NOTIFICATIONS), 21
+                )
+            }
+        }
+    }
 }
 
 @Composable
 private fun NativeApp() {
+    val context = LocalContext.current
     var tab by remember { mutableStateOf(0) }
     var playingId by remember { mutableStateOf<String?>(null) }
     var channelId by remember { mutableStateOf<String?>(null) }
     var channelName by remember { mutableStateOf("") }
+
+    // Notification listener service, started once.
+    LaunchedEffect(Unit) {
+        if (!AppTools.isServiceRunning(context)) {
+            ContextCompat.startForegroundService(
+                context,
+                Intent(context, MainService::class.java)
+            )
+        }
+        // Update check from our GitHub repository.
+        val info = withContext(Dispatchers.IO) {
+            try {
+                Update.check()
+            } catch (e: Exception) {
+                null
+            }
+        }
+        if (info != null && Update.isNewer(info.version, BuildConfig.VERSION_NAME)) {
+            AlertDialog.Builder(context)
+                .setTitle("Update available")
+                .setMessage("Version ${info.version} is ready. Your version is ${BuildConfig.VERSION_NAME}.")
+                .setPositiveButton("Download") { _, _ ->
+                    try {
+                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(info.url)))
+                    } catch (e: Exception) {
+                    }
+                }
+                .setNegativeButton("Later", null)
+                .show()
+        }
+    }
 
     Box(modifier = Modifier.fillMaxSize().background(Color(0xFF0F0F0F))) {
         val id = playingId
@@ -78,10 +134,10 @@ private fun NativeApp() {
         } else {
             Column(modifier = Modifier.fillMaxSize()) {
                 Box(modifier = Modifier.weight(1f)) {
-                    if (tab == 0) {
-                        HomeScreen { playingId = it }
-                    } else {
-                        SearchScreen { playingId = it }
+                    when (tab) {
+                        0 -> HomeScreen { playingId = it }
+                        1 -> SearchScreen { playingId = it }
+                        else -> DownloadsScreen { playingId = it }
                     }
                 }
                 BottomBar(tab) { tab = it }
@@ -100,17 +156,6 @@ private fun NativeApp() {
                     channelId = null
                     playingId = newId
                 }
-            )
-        }
-    }
-
-    // Notification listener service, started once.
-    val context = LocalContext.current
-    LaunchedEffect(Unit) {
-        if (!AppTools.isServiceRunning(context)) {
-            ContextCompat.startForegroundService(
-                context,
-                Intent(context, MainService::class.java)
             )
         }
     }

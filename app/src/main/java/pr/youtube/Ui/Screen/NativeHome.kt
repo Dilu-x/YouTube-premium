@@ -16,8 +16,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.CircularProgressIndicator
@@ -33,7 +35,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -41,6 +46,7 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import pr.youtube.Net.Downloads
 import pr.youtube.Net.InnerTube
 import pr.youtube.Net.VideoItem
 
@@ -138,6 +144,8 @@ fun ChannelScreen(
     onOpen: (String) -> Unit
 ) {
     var name by remember { mutableStateOf(fallbackName) }
+    var avatar by remember { mutableStateOf("") }
+    var banner by remember { mutableStateOf("") }
     var videos by remember { mutableStateOf<List<VideoItem>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
 
@@ -152,6 +160,8 @@ fun ChannelScreen(
         loading = false
         if (result != null) {
             videos = result.videos
+            avatar = result.avatar
+            banner = result.banner
             if (result.name.isNotBlank()) name = result.name
         }
     }
@@ -177,12 +187,138 @@ fun ChannelScreen(
                 modifier = Modifier.padding(start = 4.dp)
             )
         }
-        when {
-            loading -> CenterBox { CircularProgressIndicator(color = Color(0xFFFF0000)) }
-            videos.isEmpty() -> CenterBox {
-                Text("No videos on this channel.", color = GREY, fontSize = 15.sp)
+
+        LazyColumn(modifier = Modifier.fillMaxSize()) {
+            item {
+                if (banner.isNotBlank()) {
+                    AsyncImage(
+                        model = banner,
+                        contentDescription = "Channel banner",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .aspectRatio(6.2f)
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(14.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (avatar.isNotBlank()) {
+                        AsyncImage(
+                            model = avatar,
+                            contentDescription = name,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.size(58.dp).clip(CircleShape)
+                        )
+                    } else {
+                        Box(
+                            modifier = Modifier.size(58.dp).background(Color(0xFF303030), CircleShape),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = name.take(1).uppercase(),
+                                color = Color.White,
+                                fontSize = 22.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Column {
+                        Text(
+                            text = name.ifBlank { "Channel" },
+                            color = Color.White,
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(text = "Videos", color = GREY, fontSize = 12.sp)
+                    }
+                }
+                if (loading) {
+                    Box(
+                        modifier = Modifier.fillMaxWidth().height(160.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        CircularProgressIndicator(color = Color(0xFFFF0000))
+                    }
+                } else if (videos.isEmpty()) {
+                    Text(
+                        text = "No videos on this channel.",
+                        color = GREY,
+                        fontSize = 15.sp,
+                        modifier = Modifier.padding(20.dp)
+                    )
+                }
             }
-            else -> VideoList(videos, onOpen)
+            items(videos) { video ->
+                VideoRow(video) { onOpen(video.id) }
+            }
+        }
+    }
+}
+
+@Composable
+fun DownloadsScreen(onOpen: (String) -> Unit) {
+    val context = LocalContext.current
+    var items by remember { mutableStateOf(Downloads.list(context)) }
+
+    LaunchedEffect(Unit) {
+        items = withContext(Dispatchers.IO) { Downloads.list(context) }
+    }
+
+    Column(modifier = Modifier.fillMaxSize().background(BG)) {
+        BrandBar()
+        if (items.isEmpty()) {
+            CenterBox {
+                Text(
+                    "No downloads yet. Open a video and tap Download.",
+                    color = GREY,
+                    fontSize = 15.sp
+                )
+            }
+        } else {
+            LazyColumn(modifier = Modifier.fillMaxSize()) {
+                items(items) { saved ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onOpen(saved.id) }
+                            .padding(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .width(150.dp)
+                                .aspectRatio(16f / 9f)
+                                .background(CARD, RoundedCornerShape(8.dp))
+                        ) {
+                            AsyncImage(
+                                model = saved.thumb,
+                                contentDescription = saved.title,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = saved.title,
+                                color = Color.White,
+                                fontSize = 13.sp,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = "Saved • tap to play",
+                                color = Color(0xFF62D98B),
+                                fontSize = 11.sp
+                            )
+                        }
+                    }
+                }
+            }
         }
     }
 }
@@ -228,6 +364,7 @@ fun VideoRow(video: VideoItem, onClick: () -> Unit) {
             AsyncImage(
                 model = video.thumb,
                 contentDescription = video.title,
+                contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize()
             )
             if (video.duration.isNotBlank()) {
@@ -247,7 +384,7 @@ fun VideoRow(video: VideoItem, onClick: () -> Unit) {
             Box(
                 modifier = Modifier
                     .size(36.dp)
-                    .background(Color(0xFF303030), RoundedCornerShape(18.dp)),
+                    .background(Color(0xFF303030), CircleShape),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
@@ -289,17 +426,23 @@ fun BottomBar(tab: Int, onTab: (Int) -> Unit) {
     ) {
         BottomItem("Home", tab == 0) { onTab(0) }
         BottomItem("Search", tab == 1) { onTab(1) }
+        BottomItem("Downloads", tab == 2) { onTab(2) }
     }
 }
 
 @Composable
 private fun BottomItem(label: String, selected: Boolean, onClick: () -> Unit) {
+    val icon = when (label) {
+        "Home" -> Icons.Filled.Home
+        "Search" -> Icons.Filled.Search
+        else -> Icons.Filled.Download
+    }
     Column(
-        modifier = Modifier.clickable { onClick() }.padding(horizontal = 24.dp),
+        modifier = Modifier.clickable { onClick() }.padding(horizontal = 18.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Icon(
-            imageVector = if (label == "Home") Icons.Filled.Home else Icons.Filled.Search,
+            imageVector = icon,
             contentDescription = label,
             tint = if (selected) Color.White else GREY
         )

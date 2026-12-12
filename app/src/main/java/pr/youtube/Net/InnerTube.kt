@@ -22,7 +22,9 @@ data class VideoItem(
 
 data class ChannelVideos(
     val name: String,
-    val videos: List<VideoItem>
+    val videos: List<VideoItem>,
+    val avatar: String = "",
+    val banner: String = ""
 )
 
 data class PlayResult(
@@ -283,6 +285,8 @@ object InnerTube {
             ?.getAsJsonObject("dynamicTextViewModel")
             ?.getAsJsonObject("text")
             ?.get("content")?.asString ?: ""
+        val avatar = lastSource(findFirst(header, "avatarViewModel"))
+        val banner = lastSource(findFirst(header, "imageBannerViewModel"))
 
         val videos = ArrayList<VideoItem>()
         val seen = HashSet<String>()
@@ -307,7 +311,29 @@ object InnerTube {
             }
         }
         walk(root)
-        return ChannelVideos(name, videos)
+        return ChannelVideos(name, videos, avatar, banner)
+    }
+
+    /** Last (largest) picture of a thumbnail view model. */
+    private fun lastSource(e: JsonElement?): String {
+        if (e == null) return ""
+        if (e.isJsonObject) {
+            val o = e.asJsonObject
+            val arr = o.getAsJsonArray("sources")
+            if (arr != null && arr.size() > 0) {
+                return arr.get(arr.size() - 1).asJsonObject.get("url")?.asString ?: ""
+            }
+            for (k in o.keySet()) {
+                val r = lastSource(o.get(k))
+                if (r.isNotBlank()) return r
+            }
+        } else if (e.isJsonArray) {
+            for (x in e.asJsonArray) {
+                val r = lastSource(x)
+                if (r.isNotBlank()) return r
+            }
+        }
+        return ""
     }
 
     // ANDROID_VR is the client that still gives a direct, playable link.

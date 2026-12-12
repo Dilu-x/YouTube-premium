@@ -16,11 +16,11 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -30,20 +30,19 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
-import com.google.android.exoplayer2.ExoPlayer
-import com.google.android.exoplayer2.MediaItem
-import com.google.android.exoplayer2.source.DefaultMediaSourceFactory
 import com.google.android.exoplayer2.ui.PlayerView
-import com.google.android.exoplayer2.upstream.DefaultHttpDataSource
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import pr.youtube.Net.Downloads
 import pr.youtube.Net.InnerTube
-import pr.youtube.Net.PlayResult
 import pr.youtube.Net.VideoItem
+import pr.youtube.Play.Playback
 
 /**
  * Native player screen. ExoPlayer plays the direct video link,
- * so no web page and no WebView are used.
+ * so no web page and no WebView are used. Sound keeps playing
+ * after this screen is closed.
  */
 @Composable
 fun PlayerScreen(
@@ -53,48 +52,58 @@ fun PlayerScreen(
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
-    var result by remember { mutableStateOf<PlayResult?>(null) }
+    val scope = rememberCoroutineScope()
+    val player = remember { Playback.get(context) }
+
+    var item by remember { mutableStateOf<VideoItem?>(null) }
+    var streamUrl by remember { mutableStateOf<String?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var loading by remember { mutableStateOf(true) }
     var related by remember { mutableStateOf<List<VideoItem>>(emptyList()) }
-
-    val dataSource = remember {
-        DefaultHttpDataSource.Factory()
-            .setUserAgent(InnerTube.STREAM_UA)
-            .setAllowCrossProtocolRedirects(true)
-            .setDefaultRequestProperties(mapOf("Referer" to "https://www.youtube.com/"))
-    }
-
-    val player = remember {
-        ExoPlayer.Builder(context)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(dataSource))
-            .build()
-    }
-
-    DisposableEffect(Unit) {
-        onDispose { player.release() }
-    }
+    var saved by remember { mutableStateOf(Downloads.has(context, videoId)) }
+    var downloadText by remember { mutableStateOf("") }
 
     LaunchedEffect(videoId) {
         loading = true
         error = null
         related = emptyList()
-        val r = withContext(Dispatchers.IO) {
-            try {
-                InnerTube.play(videoId)
-            } catch (e: Exception) {
-                null
+        downloadText = ""
+        saved = Downloads.has(context, videoId)
+
+        if (saved) {
+            val store = withContext(Dispatchers.IO) { Downloads.list(context) }
+            val entry = store.firstOrNull { it.id == videoId }
+            val video = VideoItem(
+                videoId,
+                entry?.title ?: "Saved video",
+                entry?.channel ?: "",
+                "",
+                "",
+                entry?.thumb ?: ""
+            )
+            item = video
+            val path = withContext(Dispatchers.IO) { Downloads.file(context, videoId).absolutePath }
+            streamUrl = "file://$path"
+            Playback.play(context, "file://$path", video.title, video.channel, video.thumb)
+            loading = false
+        } else {
+            val result = withContext(Dispatchers.IO) {
+                try {
+                    InnerTube.play(videoId)
+                } catch (e: Exception) {
+                    null
+                }
+            }
+            loading = false
+            if (result == null) {
+                error = "This video cannot play right now. Try another video."
+            } else {
+                item = result.item
+                streamUrl = result.url
+                Playback.play(context, result.url, result.item.title, result.item.channel, result.item.thumb)
             }
         }
-        loading = false
-        if (r == null) {
-            error = "This video cannot play right now. Try another video."
-        } else {
-            result = r
-            player.setMediaItem(MediaItem.fromUri(r.url))
-            player.prepare()
-            player.playWhenReady = true
-        }
+
         related = withContext(Dispatchers.IO) {
             try {
                 InnerTube.related(videoId)
@@ -148,27 +157,66 @@ fun PlayerScreen(
             }
         }
 
-        val item = result?.item
         LazyColumn(modifier = Modifier.fillMaxWidth()) {
             item {
-                if (item != null) {
+                val video = item
+                if (video != null) {
                     Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
                         Text(
-                            text = item.title,
+                            text = video.title,
                             color = Color.White,
                             fontSize = 16.sp,
                             fontWeight = FontWeight.Medium
                         )
                         Spacer(modifier = Modifier.height(6.dp))
                         Text(
-                            text = listOf(item.channel, item.views)
+                            text = listOf(video.channel, video.views)
                                 .filter { it.isNotBlank() }.joinToString(" • "),
                             color = Color(0xFFAAAAAA),
                             fontSize = 13.sp,
-                            modifier = Modifier.clickable(enabled = item.channelId.isNotBlank()) {
-                                onChannel(item.channelId, item.channel)
+                            modifier = Modifier.clickable(enabled = video.channelId.isNotBlank()) {
+                                onChannel(video.channelId, video.channel)
                             }
                         )
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (saved) {
+                                Text(
+                                    text = "Saved offline",
+                                    color = Color(0xFF62D98B),
+                                    fontSize = 13.sp
+                                )
+                            } else {
+                                Text(
+                                    text = "Download",
+                                    color = Color.White,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier
+                                        .background(Color(0xFF272727))
+                                        .clickable {
+                                            val url = streamUrl
+                                            if (url != null && downloadText.isEmpty()) {
+                                                downloadText = "Starting..."
+                                                scope.launch {
+                                                    val ok = withContext(Dispatchers.IO) {
+                                                        Downloads.download(context, video, url) { p ->
+                                                            downloadText = "Downloading $p%"
+                                                        }
+                                                    }
+                                                    downloadText = if (ok) "Saved offline" else "Download failed"
+                                                    saved = ok
+                                                }
+                                            }
+                                        }
+                                        .padding(horizontal = 14.dp, vertical = 8.dp)
+                                )
+                            }
+                            if (downloadText.isNotEmpty() && !saved) {
+                                Spacer(modifier = Modifier.padding(horizontal = 6.dp))
+                                Text(text = downloadText, color = Color(0xFFAAAAAA), fontSize = 12.sp)
+                            }
+                        }
                     }
                 }
                 Text(
